@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         env_prefix="GBA_",
         env_file=".env",
         env_file_encoding="utf-8",
+        env_ignore_empty=True,  # "GBA_SECRET_KEY=" means not set, never an empty key
         extra="ignore",
     )
 
@@ -60,6 +61,8 @@ class Settings(BaseSettings):
     # Behind a reverse proxy (Render, Fly, nginx) the caller's address is in X-Forwarded-For.
     # Turn this on only there; otherwise the header can be forged to dodge the rate limits.
     trust_proxy: bool = False
+    # How many proxies in a row add to X-Forwarded-For (a CDN in front of the host makes 2).
+    proxy_hops: int = Field(default=1, ge=1)
 
     @property
     def run_scheduler(self) -> bool:
