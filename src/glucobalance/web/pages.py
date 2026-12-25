@@ -69,7 +69,15 @@ def home(
     if user.settings is None:
         return RedirectResponse("/onboarding/1", status_code=303)
     flags = feature_flags(user.settings.delivery_mode, user.settings.monitoring_mode)
-    return render(request, templates, "home.html", user, features=describe_features(flags))
+    form = settings_to_form(to_input(user.settings))
+    return render(
+        request,
+        templates,
+        "home.html",
+        user,
+        features=describe_features(flags),
+        target=f"{form['target_low']}–{form['target_high']} {form['display_unit']}",
+    )
 
 
 @router.get("/settings", response_model=None)
@@ -89,7 +97,7 @@ async def save_settings(
         return RedirectResponse("/onboarding/1", status_code=303)
     form = {k: str(v) for k, v in (await request.form()).items()}
     try:
-        data = parse_settings(form)
+        data = parse_settings(form, saved=to_input(user.settings))
         apply_settings(db, user, data, ChangeSource.USER, user)
         ensure_default_reminders(db, user, now=datetime.now(UTC))
     except SettingsError as error:

@@ -195,6 +195,56 @@ def test_invalid_settings_are_rejected_and_not_saved(client: TestClient, engine:
         assert user.settings.max_bolus_units == 10
 
 
+def mmol_form(client: TestClient) -> dict[str, str]:
+    """A user in mmol/L with an ISF of 44 mg/dL, and the settings form as the page shows it."""
+    sign_up(client)
+    onboard(client)
+    form = {**STEP1, **STEP2, "block_start_0": "00:00", "block_icr_0": "10", "block_isf_0": "44"}
+    assert client.post("/settings", data=form).status_code == 200
+    form["display_unit"] = "mmol/L"
+    assert client.post("/settings", data=form).status_code == 200
+    return {**form, "target_low": "3.9", "target_high": "10.0", "block_isf_0": "2.4"}
+
+
+def saved_values(engine: Engine) -> tuple[str, int, int, int]:
+    session, user = saved_user(engine)
+    with session:
+        s = user.settings
+        assert s is not None
+        return s.display_unit, s.target_low_mgdl, s.target_high_mgdl, s.time_blocks[0].isf_mgdl
+
+
+def test_switching_the_unit_converts_the_values(client: TestClient, engine: Engine) -> None:
+    mmol_form(client)
+    assert saved_values(engine) == ("mmol/L", 70, 180, 44)
+    page = client.get("/settings").text
+    assert 'name="block_isf_0" value="2.4"' in page
+    assert "target 3.9–10.0 mmol/L" in client.get("/").text
+
+
+def test_saving_in_mmol_does_not_move_values_you_did_not_edit(
+    client: TestClient, engine: Engine
+) -> None:
+    form = mmol_form(client)
+    assert client.post("/settings", data={**form, "max_bolus_units": "8"}).status_code == 200
+    assert saved_values(engine) == ("mmol/L", 70, 180, 44)  # 2.4 mmol/L alone would read as 43
+
+
+def test_an_edited_mmol_value_is_converted(client: TestClient, engine: Engine) -> None:
+    form = mmol_form(client)
+    client.post("/settings", data={**form, "block_isf_0": "2.5"})
+    assert saved_values(engine)[3] == 45
+
+
+def test_the_unit_and_a_value_cannot_change_together(client: TestClient, engine: Engine) -> None:
+    form = mmol_form(client)
+    mixed = {**form, "display_unit": "mg/dL", "target_low": "70", "target_high": "180"}
+    response = client.post("/settings", data=mixed)
+    assert response.status_code == 422
+    assert "on their own" in response.text
+    assert saved_values(engine) == ("mmol/L", 70, 180, 44)
+
+
 def test_health_and_manifest_are_public(client: TestClient) -> None:
     assert client.get("/health").status_code == 200
     manifest = client.get("/static/manifest.webmanifest")

@@ -4,7 +4,7 @@
 <p class="mb-4 text-slate-600">
   {{ "Insulin pump" if user.settings.delivery_mode.value == "pump" else "Pens" }} ·
   {{ "CGM" if user.settings.monitoring_mode.value == "cgm" else "Glucometer" }} ·
-  target {{ user.settings.target_low_mgdl }}–{{ user.settings.target_high_mgdl }} mg/dL
+  target {{ target }}
 </p>
 <div class="mb-6 flex flex-wrap gap-2">
   <a href="/log/glucose" class="rounded bg-teal-700 px-4 py-2 font-medium text-white hover:bg-teal-800">Log glucose</a>
