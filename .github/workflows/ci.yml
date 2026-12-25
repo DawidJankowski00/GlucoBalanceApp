@@ -51,7 +51,9 @@ jobs:
       - name: Audit locked dependencies for known vulnerabilities
         run: |
           uv export --no-dev --no-hashes --no-emit-project -o requirements-audit.txt
-          uv run --python 3.12 --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip
+          # CVE-2026-137940 (Pillow): crashes ImageMath on a crafted image. Pillow is only here for
+          # fpdf2; the app opens no images. No fixed version yet: remove this when there is one.
+          uv run --python 3.12 --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
 
       - name: Scan the repository history for committed secrets
         uses: gitleaks/gitleaks-action@v2
