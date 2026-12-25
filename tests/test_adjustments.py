@@ -133,3 +133,44 @@ def test_values_stay_inside_the_settings_limits() -> None:
 
 def test_every_suggestion_has_a_reason() -> None:
     assert all(s.reason for s in suggest(NIGHT_LOWS, BREAKFAST))
+
+
+def lows(*moments: tuple[int, int, int]) -> list[datetime]:
+    """Low readings at (day, hour, minute) in October 2026, UTC."""
+    return [datetime(2026, 10, d, h, m, tzinfo=UTC) for d, h, m in moments]
+
+
+def breakfast_with(low_times: list[datetime], action_minutes: int = 240) -> list[Suggestion]:
+    return suggest_adjustments(
+        [BREAKFAST],
+        BLOCKS,
+        [],
+        now=NOW,
+        zone=UTC_ZONE,
+        low_times=low_times,
+        action_minutes=action_minutes,
+    )
+
+
+def test_daytime_lows_stop_more_insulin_in_that_block() -> None:
+    assert breakfast_with(lows((5, 10, 0), (6, 10, 0))) == []
+
+
+def test_one_low_day_does_not_stop_a_suggestion() -> None:
+    assert len(breakfast_with(lows((5, 10, 0), (5, 10, 30)))) == 1
+
+
+def test_a_low_counts_against_the_insulin_that_caused_it() -> None:
+    # 12:30 is in the 11:00 block, but the breakfast insulin was still working then.
+    after = lows((5, 12, 30), (6, 12, 30))
+    assert breakfast_with(after) == []
+    assert len(breakfast_with(after, action_minutes=60)) == 1
+
+
+def test_lows_do_not_stop_a_change_to_less_insulin() -> None:
+    s = only(
+        suggest_adjustments(
+            [NIGHT_LOWS], BLOCKS, [], now=NOW, zone=UTC_ZONE, low_times=lows((5, 3, 0), (6, 3, 0))
+        )
+    )
+    assert not s.more_insulin

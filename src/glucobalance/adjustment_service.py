@@ -1,8 +1,9 @@
 """Suggestions from the last two weeks of data, and accepting one.
 
 Accepting re-checks everything (the value is unchanged, the setting is not frozen, the change
-is within the cap) and saves through ``apply_settings`` with ``ASSISTANT_SUGGESTION`` as the
-source, so the change log shows where every suggested change came from.
+is within the cap, and there are no new lows if it means more insulin) and saves through
+``apply_settings`` with ``ASSISTANT_SUGGESTION`` as the source, so the change log shows where
+every suggested change came from.
 """
 
 import re
@@ -18,13 +19,21 @@ from glucobalance.adjustments import (
     RecentChange,
     Setting,
     Suggestion,
+    blocks_with_lows,
     capped_value,
     frozen_settings,
     suggest_adjustments,
 )
 from glucobalance.analytics_service import build_analytics
+from glucobalance.demo_data import DEMO_EMAILS
 from glucobalance.models import ChangeSource, SettingsChange, User
-from glucobalance.settings_service import TimeBlockInput, apply_settings, history, to_input
+from glucobalance.settings_service import (
+    SettingsInput,
+    TimeBlockInput,
+    apply_settings,
+    history,
+    to_input,
+)
 
 REVIEW_PERIOD_DAYS = 14  # how much data a review looks at
 
@@ -66,13 +75,30 @@ def suggestions_for(session: Session, user: User, *, now: datetime) -> list[Sugg
     settings = user.settings
     if settings is None:
         return []
-    findings = build_analytics(session, user, days=REVIEW_PERIOD_DAYS, now=now).findings
+    data = build_analytics(session, user, days=REVIEW_PERIOD_DAYS, now=now)
+    if data.simulated and user.email not in DEMO_EMAILS:
+        return []  # the simulator says nothing about this person's settings
     return suggest_adjustments(
-        findings,
+        data.findings,
         to_input(settings).time_blocks,
         recent_changes(history(session, user)),
         now=now,
         zone=ZoneInfo(settings.timezone),
+        low_times=data.low_times,
+        action_minutes=settings.insulin_action_minutes,
+    )
+
+
+def _has_lows(
+    session: Session, user: User, data: SettingsInput, start: time, now: datetime
+) -> bool:
+    """Did the block starting at ``start`` have repeated lows in the review period?"""
+    analytics = build_analytics(session, user, days=REVIEW_PERIOD_DAYS, now=now)
+    return start in blocks_with_lows(
+        data.time_blocks,
+        analytics.low_times,
+        zone=analytics.zone,
+        action_minutes=data.insulin_action_minutes,
     )
 
 
@@ -97,6 +123,11 @@ def accept_suggestion(
     frozen = frozen_settings(recent_changes(history(session, user)), now)
     if (suggestion.block_start, suggestion.setting) in frozen:
         raise SuggestionError(f"That setting already changed in the last {REVIEW_DAYS} days.")
+
+    if suggestion.more_insulin and _has_lows(session, user, data, suggestion.block_start, now):
+        raise SuggestionError(
+            "There have been repeated lows since, so the app no longer suggests more insulin here."
+        )
 
     if suggestion.setting is Setting.ICR:
         new_block = replace(block, icr_grams_per_unit=suggestion.proposed)

@@ -276,6 +276,9 @@ def build_report(
         _paragraph(pdf, f"Clinician contact: {clinician_contact}", size=9, grey=True)
     _paragraph(pdf, DISCLAIMER, size=8, grey=True)
 
+    if data.simulated:
+        _paragraph(pdf, "Simulated data: these figures do not come from a real person.")
+
     if data.stats is None:
         _heading(pdf, "Summary")
         _paragraph(pdf, "No glucose readings were logged in this period.")

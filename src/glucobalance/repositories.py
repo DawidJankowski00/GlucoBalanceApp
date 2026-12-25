@@ -91,6 +91,18 @@ class GlucoseRepository(Repository[GlucoseReading]):
             .limit(1)
         ).first()
 
+    def latest_real(self, user_id: int) -> GlucoseReading | None:
+        """The newest reading that did not come from the simulator."""
+        return self.session.scalars(
+            select(GlucoseReading)
+            .where(
+                GlucoseReading.user_id == user_id,
+                GlucoseReading.source != ReadingSource.SIMULATED,
+            )
+            .order_by(GlucoseReading.measured_at.desc())
+            .limit(1)
+        ).first()
+
     def recent(self, user_id: int, limit: int) -> Sequence[GlucoseReading]:
         """The newest ``limit`` readings, newest first."""
         return self.session.scalars(
@@ -363,6 +375,14 @@ class NotificationRepository(Repository[Notification]):
                 Notification.user_id == user_id, Notification.read_at.is_(None)
             )
         ).all()
+
+    def last_titled(self, user_id: int, title: str) -> datetime | None:
+        """When a notification with this title was last created."""
+        return self.session.scalar(
+            select(func.max(Notification.created_at)).where(
+                Notification.user_id == user_id, Notification.title == title
+            )
+        )
 
     def unread_count(self, user_id: int) -> int:
         return len(self.unread(user_id))

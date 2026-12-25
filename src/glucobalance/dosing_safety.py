@@ -18,6 +18,7 @@ __all__ = ["STALE_AFTER", "Refusal", "RefusalReason", "block_at", "check_glucose
 class RefusalReason(StrEnum):
     NO_SETTINGS = "no_settings"
     NO_READING = "no_reading"
+    SIMULATED_READING = "simulated_reading"
     STALE_READING = "stale_reading"
     LOW_GLUCOSE = "low_glucose"
 

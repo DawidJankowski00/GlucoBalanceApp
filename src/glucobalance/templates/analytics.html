@@ -17,6 +17,9 @@
   </div>
 </div>
 
+{% if data.simulated %}
+<p class="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">These figures come from the simulated CGM, not from a real person.</p>
+{% endif %}
 {% if not s %}
 <p class="rounded border border-slate-200 bg-white p-4 text-slate-700">No glucose readings in this period yet. <a class="text-teal-700 underline" href="/log/glucose">Log a reading</a> to see your statistics.</p>
 {% else %}

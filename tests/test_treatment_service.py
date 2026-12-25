@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from glucobalance.accounts import register
 from glucobalance.entries import EntryError, PossibleDuplicate
+from glucobalance.iob import insulin_on_board
 from glucobalance.models import (
     CarbEntry,
     ChangeSource,
@@ -121,6 +122,24 @@ def test_dose_time_follows_the_same_rules_as_readings(session: Session, user: Us
         log_dose(session, user, dose(minutes_ago=-6), now=NOW)
     with pytest.raises(EntryError, match="30 days"):
         log_dose(session, user, dose(minutes_ago=30 * 24 * 60 + 1), now=NOW)
+
+
+def test_a_time_slightly_ahead_counts_as_insulin_on_board(session: Session, user: User) -> None:
+    """A fast phone clock must not hide a dose from the next bolus."""
+    saved = log_dose(session, user, dose("4", minutes_ago=-4), now=NOW)
+    assert saved.taken_at == NOW
+    assert insulin_on_board([saved], NOW, 240) == Decimal(4)
+
+
+def test_pen_basal_must_be_long_acting(session: Session, user: User) -> None:
+    with pytest.raises(EntryError, match="long-acting"):
+        log_dose(session, user, dose("18", kind=DoseKind.BASAL), now=NOW)
+
+
+def test_a_pump_may_log_rapid_basal(session: Session, user: User) -> None:
+    assert user.settings is not None
+    user.settings.delivery_mode = DeliveryMode.PUMP
+    log_dose(session, user, dose("1", kind=DoseKind.BASAL), now=NOW)
 
 
 def test_same_dose_within_ten_minutes_needs_confirming(session: Session, user: User) -> None:

@@ -12,9 +12,10 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from glucobalance.bolus import BolusResult, calculate_bolus
+from glucobalance.demo_data import DEMO_EMAILS
 from glucobalance.dosing_safety import Refusal, RefusalReason, block_at, check_glucose
 from glucobalance.iob import insulin_on_board
-from glucobalance.models import User
+from glucobalance.models import GlucoseReading, ReadingSource, User
 from glucobalance.repositories import GlucoseRepository, InsulinRepository
 
 MAX_CARBS_G = Decimal(300)  # the same limit as a logged carb entry
@@ -38,6 +39,25 @@ def correction_target(low_mgdl: int, high_mgdl: int) -> int:
     return (low_mgdl + high_mgdl) // 2
 
 
+def dosing_reading(session: Session, user: User) -> GlucoseReading | Refusal | None:
+    """The reading a dose may be based on: the newest one that is not simulated.
+
+    The simulator is for trying the live view. Its values must never mix with a real dose, so
+    a user with nothing else gets a refusal. The demo accounts are simulated people.
+    """
+    repository = GlucoseRepository(session)
+    if user.email in DEMO_EMAILS:
+        return repository.latest(user.id)
+    reading = repository.latest_real(user.id)
+    if reading is None and repository.latest_from(user.id, ReadingSource.SIMULATED) is not None:
+        return Refusal(
+            RefusalReason.SIMULATED_READING,
+            "Your readings come from the simulated CGM, so no dose is worked out from them. "
+            "Check your glucose and log it first.",
+        )
+    return reading
+
+
 def advise_bolus(
     session: Session, user: User, carbs_g: Decimal, *, now: datetime
 ) -> BolusAdvice | Refusal:
@@ -48,7 +68,9 @@ def advise_bolus(
     if settings is None or not settings.time_blocks:
         return Refusal(RefusalReason.NO_SETTINGS, "Set your carb ratio and sensitivity first.")
 
-    reading = GlucoseRepository(session).latest(user.id)
+    reading = dosing_reading(session, user)
+    if isinstance(reading, Refusal):
+        return reading
     refusal = check_glucose(reading, now)
     if refusal is not None:
         return refusal

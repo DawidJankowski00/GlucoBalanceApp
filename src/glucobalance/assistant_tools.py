@@ -24,7 +24,7 @@ from glucobalance.analytics_service import PERIOD_CHOICES, build_analytics
 from glucobalance.dosing_safety import Refusal
 from glucobalance.dosing_service import MAX_CARBS_G, advise_bolus
 from glucobalance.llm import ToolSpec
-from glucobalance.models import DisplayUnit, User, UserSettings
+from glucobalance.models import DisplayUnit, ReadingSource, User, UserSettings
 from glucobalance.patterns import PatternKind
 from glucobalance.repositories import GlucoseRepository
 from glucobalance.units import mgdl_to_mmoll
@@ -175,7 +175,7 @@ class Toolbox:
             raise ToolError(f"hours must be between 1 and {MAX_HOURS}.")
         repo = GlucoseRepository(self.session)
         unit = self.settings.display_unit.value
-        latest = repo.latest(self.user.id)
+        latest = repo.latest_real(self.user.id) or repo.latest(self.user.id)
         if latest is None:
             return {"unit": unit, "latest": None, "readings": [], "note": "No readings yet."}
         window = repo.between(
@@ -194,6 +194,7 @@ class Toolbox:
                 "at": self.local_time(latest.measured_at),
                 "minutes_ago": int((self.now - latest.measured_at).total_seconds() // 60),
                 "trend": latest.trend.value if latest.trend else None,
+                "simulated": latest.source is ReadingSource.SIMULATED,
             },
             "readings": [
                 {"at": self.local_time(r.measured_at), "value": self._glucose(r.value_mgdl)}

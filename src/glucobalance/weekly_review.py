@@ -8,7 +8,7 @@ later and the page shows what was accepted or rejected. Accepting goes through
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -26,6 +26,8 @@ from glucobalance.models import StoredSuggestion, SuggestionStatus, User
 from glucobalance.patterns import PatternKind
 
 MAX_SUGGESTIONS = 3
+# An older suggestion rests on data that has moved on: the review has to run again.
+MAX_AGE = timedelta(days=7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +90,7 @@ def save_suggestions(
     for suggestion in list(suggestions)[:MAX_SUGGESTIONS]:
         old = existing.get((suggestion.block_start, suggestion.setting.value))
         if old is not None and to_suggestion(old) == suggestion:
+            old.created_at = now  # confirmed by today's data
             rows.append(old)
             continue
         if old is not None:
@@ -133,6 +136,8 @@ def _own_pending(session: Session, user: User, suggestion_id: int) -> StoredSugg
 def accept(session: Session, user: User, suggestion_id: int, *, now: datetime) -> StoredSuggestion:
     """Apply a pending suggestion (all the Stage 8 checks run again). Never commits."""
     row = _own_pending(session, user, suggestion_id)
+    if now - row.created_at > MAX_AGE:
+        raise SuggestionError("That suggestion is over a week old. Run the review again.")
     accept_suggestion(session, user, to_suggestion(row), now=now)
     row.status = SuggestionStatus.ACCEPTED
     row.resolved_at = now
