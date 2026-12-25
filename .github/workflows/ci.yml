@@ -39,6 +39,48 @@ jobs:
           files: coverage.xml
           fail_ci_if_error: false
 
+  # The other jobs use SQLite; the app runs on PostgreSQL. This runs the migrations and the tests
+  # that depend most on the database there.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: glucobalance
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: glucobalance
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U glucobalance" --health-interval 5s --health-timeout 3s
+          --health-retries 10
+    env:
+      GBA_DATABASE_URL: postgresql+psycopg://glucobalance:test@localhost:5432/glucobalance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and dependencies
+        run: uv sync --locked --python 3.12
+
+      - name: Migrations up, compared with the models, and down
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
+
+      - name: Database tests
+        env:
+          GBA_TEST_DATABASE_URL: ${{ env.GBA_DATABASE_URL }}
+        run: >-
+          uv run pytest tests/test_models.py tests/test_repositories.py tests/test_glucoassist.py
+          tests/test_logbook.py tests/test_timeline.py tests/test_login_sessions.py
+          tests/test_data_export.py tests/test_cgm_service.py tests/test_weekly_review.py
+          tests/test_web_analytics.py
+
   security:
     runs-on: ubuntu-latest
     steps:
