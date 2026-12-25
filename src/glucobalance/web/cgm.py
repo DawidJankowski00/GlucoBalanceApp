@@ -22,6 +22,7 @@ from glucobalance.cgm_service import (
     save_librelinkup,
     use_simulator,
 )
+from glucobalance.demo_data import DEMO_EMAILS
 from glucobalance.features import feature_flags
 from glucobalance.forecast.models import Forecaster
 from glucobalance.forecast_service import low_soon
@@ -46,6 +47,7 @@ POLL_CHOICES = (1, 2, 3, 4, 5)
 SPARK_WIDTH, SPARK_HEIGHT = 300, 80
 SPARK_MIN, SPARK_MAX = 40, 300
 LIVE_HOURS = 3
+NOT_IN_THE_DEMO = "The demo accounts are shared, so no real account or sensor can be connected."
 
 
 def _now() -> datetime:
@@ -231,6 +233,10 @@ async def save_cgm_settings(
     settings = user.settings
     if settings is None:
         return RedirectResponse("/onboarding/1", status_code=303)
+    if user.email in DEMO_EMAILS:
+        return _settings_page(
+            request, templates, db, user, settings, error=NOT_IN_THE_DEMO, status_code=422
+        )
     form = await _form(request)
     try:
         poll_minutes = int(form.get("poll_minutes", "5"))

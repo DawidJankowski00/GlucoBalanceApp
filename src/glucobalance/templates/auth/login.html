@@ -8,8 +8,9 @@
   {{ field("Password", "password", "", "password", "required autocomplete=current-password") }}
   {{ button("Log in") }}
 </form>
+{% if not demo_mode %}
 <p class="mt-4 text-sm">New here? <a class="text-teal-700 underline" href="/signup">Create an account</a></p>
-{% if demo_mode %}
+{% else %}
 <section class="mt-8 rounded border border-teal-300 bg-teal-50 p-4">
   <h2 class="font-medium">Just looking? Try a demo</h2>
   <p class="mb-3 text-sm text-slate-700">Two made-up people with three weeks of synthetic data. No sign-up, nothing real.</p>

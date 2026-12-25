@@ -1,8 +1,21 @@
 {% extends "base.html" %}
-{% from "_macros.html" import field %}
+{% from "_macros.html" import button, field %}
 {% block title %}Account · {{ app_name }}{% endblock %}
 {% block content %}
 <h1 class="mb-4 text-2xl font-semibold">Your account and data</h1>
+
+{% if has_password %}
+<section class="mb-8">
+  <h2 class="mb-1 font-medium">Change your password</h2>
+  <p class="mb-3 text-sm text-slate-600">Your other devices are logged out.</p>
+  <form method="post" action="/account/password" class="space-y-3" hx-boost="false">
+    {{ field("Current password", "current_password", "", "password", "required autocomplete=current-password") }}
+    {{ field("New password", "new_password", "", "password", "required minlength=10 autocomplete=new-password", "At least 10 characters.") }}
+    {{ button("Change password") }}
+  </form>
+  <form method="post" action="/account/logout-others" class="mt-3"><button class="text-sm text-teal-700 underline">Only log out my other devices</button></form>
+</section>
+{% endif %}
 
 <section class="mb-8">
   <h2 class="mb-1 font-medium">Export your data</h2>

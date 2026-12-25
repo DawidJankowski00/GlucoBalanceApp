@@ -110,6 +110,23 @@ def test_demo_pages_render_with_data(engine: Engine) -> None:
             assert client.get(path).status_code == 200, path
 
 
+def test_nobody_can_sign_up_in_the_public_demo(engine: Engine) -> None:
+    data = {"email": "me@example.com", "display_name": "Me", "password": "correct horse battery"}
+    with demo_client(engine, demo_mode=True) as client:
+        assert client.get("/signup").status_code == 404
+        assert client.post("/signup", data=data).status_code == 404
+        assert "/signup" not in client.get("/login").text
+
+
+def test_no_real_cgm_account_can_be_saved_in_the_demo(engine: Engine) -> None:
+    with demo_client(engine, demo_mode=True) as client:
+        client.post("/demo/pump")
+        response = client.post("/settings/cgm", data={"email": "me@example.com", "password": "x"})
+        assert response.status_code == 422
+        assert "shared" in response.text
+        assert "me@example.com" not in client.get("/settings/cgm").text
+
+
 def test_demo_accounts_cannot_be_deleted(engine: Engine) -> None:
     with demo_client(engine, demo_mode=True) as client:
         client.post("/demo/pens")

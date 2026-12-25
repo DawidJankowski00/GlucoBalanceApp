@@ -1,6 +1,7 @@
 """FastAPI dependencies shared by the routes."""
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -8,10 +9,11 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from glucobalance import login_sessions
 from glucobalance.foods import FoodSource
 from glucobalance.models import User
 
-SESSION_USER_KEY = "user_id"
+SESSION_LOGIN_KEY = "login"
 
 
 class LoginRequired(Exception):
@@ -39,12 +41,24 @@ def get_food_source(request: Request) -> FoodSource:
 
 
 def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> User:
-    user_id = request.session.get(SESSION_USER_KEY)
-    user = db.get(User, user_id) if isinstance(user_id, int) else None
-    if user is None:
+    now = datetime.now(UTC)
+    login = login_sessions.find(db, request.session.get(SESSION_LOGIN_KEY), now=now)
+    if login is None:
         request.session.clear()
         raise LoginRequired
-    return user
+    if now - login.last_seen_at > login_sessions.SEEN_EVERY:
+        login.last_seen_at = now
+        db.commit()
+    return login.user
+
+
+def log_in(request: Request, db: Session, user: User) -> RedirectResponse:
+    """Start a fresh login for ``user`` on this device and go to the home page. Commits."""
+    login_sessions.end(db, request.session.get(SESSION_LOGIN_KEY))
+    request.session.clear()
+    request.session[SESSION_LOGIN_KEY] = login_sessions.start(db, user, now=datetime.now(UTC))
+    db.commit()
+    return RedirectResponse("/", status_code=303)
 
 
 DbSession = Annotated[Session, Depends(get_db)]
