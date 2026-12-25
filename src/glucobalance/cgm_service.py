@@ -452,23 +452,32 @@ def check_alert(
     return notification
 
 
-def poll_due(session: Session, runtime: CGMRuntime, *, now: datetime) -> list[Notification]:
-    """Poll every connection that is due and return the alerts it raised."""
-    created = []
-    for connection in CGMConnectionRepository(session).enabled():
-        settings = connection.user.settings
-        if (
-            settings is None
-            or not feature_flags(settings.delivery_mode, settings.monitoring_mode).cgm_import
-        ):
-            continue
-        if is_due(connection, now):
-            poll_connection(session, connection, runtime, now=now)
-        notification = check_alert(session, connection, settings, now=now)
-        if notification is not None:
-            created.append(notification)
+def poll_one(
+    session: Session, connection: CGMConnection, runtime: CGMRuntime, *, now: datetime
+) -> Notification | None:
+    """Poll one connection if it is due and return the alert it raised, if any."""
+    settings = connection.user.settings
+    if (
+        settings is None
+        or not feature_flags(settings.delivery_mode, settings.monitoring_mode).cgm_import
+    ):
+        return None
+    if is_due(connection, now):
+        poll_connection(session, connection, runtime, now=now)
+    notification = check_alert(session, connection, settings, now=now)
     session.flush()
-    return created
+    return notification
+
+
+def record_crash(session: Session, connection: CGMConnection, *, now: datetime) -> None:
+    """Note an unexpected error and back off, so a broken reply is not fetched every tick."""
+    connection.last_poll_at = now
+    connection.failure_count += 1
+    connection.retry_after = now + backoff(
+        connection.failure_count, connection.poll_minutes, slow_down=True
+    )
+    connection.last_error = "The import stopped with an unexpected error. It will be tried again."
+    session.flush()
 
 
 # ---------- live view ----------

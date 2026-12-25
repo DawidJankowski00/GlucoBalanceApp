@@ -25,7 +25,7 @@ from glucobalance.cgm_service import (
     list_patients,
     live_status,
     poll_connection,
-    poll_due,
+    poll_one,
     save_librelinkup,
     store_readings,
     use_simulator,
@@ -463,22 +463,23 @@ def test_no_alerts_in_glucometer_mode(session: Session) -> None:
     assert check_alert(session, connection, user.settings, now=NOW) is None
 
 
-def test_poll_due_imports_and_alerts(session: Session, http: httpx.Client) -> None:
+def test_poll_one_imports_and_alerts(session: Session, http: httpx.Client) -> None:
     user = make_user(session)
-    use_simulator(session, user, enabled=True)
+    connection = use_simulator(session, user, enabled=True)
 
-    created = poll_due(session, sim_runtime(http, [60]), now=NOW)
+    created = poll_one(session, connection, sim_runtime(http, [60]), now=NOW)
 
-    assert [n.title for n in created] == ["Low glucose"]
+    assert created is not None
+    assert created.title == "Low glucose"
     assert session.query(Notification).count() == 1
     assert readings(session, user)
 
 
-def test_poll_due_skips_glucometer_users(session: Session, http: httpx.Client) -> None:
+def test_poll_one_skips_glucometer_users(session: Session, http: httpx.Client) -> None:
     user = make_user(session, MonitoringMode.GLUCOMETER)
-    use_simulator(session, user, enabled=True)
+    connection = use_simulator(session, user, enabled=True)
 
-    assert poll_due(session, sim_runtime(http, [60]), now=NOW) == []
+    assert poll_one(session, connection, sim_runtime(http, [60]), now=NOW) is None
     assert readings(session, user) == []
 
 
