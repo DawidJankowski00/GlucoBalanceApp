@@ -17,14 +17,29 @@ services:
     build: .
     environment:
       GBA_ENVIRONMENT: development
-      GBA_SECRET_KEY: ${GBA_SECRET_KEY:-dev-only-secret-change-me}
+      # Signs the login cookie: with a known key anyone could log in as anyone.
+      GBA_SECRET_KEY: ${GBA_SECRET_KEY:?Set GBA_SECRET_KEY in .env to a long random value (see .env.example)}
       GBA_DATABASE_URL: postgresql+psycopg://glucobalance:${POSTGRES_PASSWORD:-change-me}@db:5432/glucobalance
       GBA_VAPID_PRIVATE_KEY: ${GBA_VAPID_PRIVATE_KEY:-}
       GBA_VAPID_PUBLIC_KEY: ${GBA_VAPID_PUBLIC_KEY:-}
       GBA_VAPID_CONTACT: ${GBA_VAPID_CONTACT:-mailto:admin@example.com}
       GBA_CGM_SECRET_KEY: ${GBA_CGM_SECRET_KEY:-}
+      GBA_TRUST_PROXY: ${GBA_TRUST_PROXY:-false}
+      GBA_PROXY_HOPS: ${GBA_PROXY_HOPS:-1}
+      GBA_DEMO_MODE: ${GBA_DEMO_MODE:-false}
+      # The assistant. Inside the container "localhost" is the container itself, so Ollama on
+      # this computer is reached through host.docker.internal.
+      GBA_LLM_PROVIDER: ${GBA_LLM_PROVIDER:-none}
+      GBA_OLLAMA_URL: ${GBA_DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+      GBA_OLLAMA_MODEL: ${GBA_OLLAMA_MODEL:-llama3.1}
+      GBA_ANTHROPIC_API_KEY: ${GBA_ANTHROPIC_API_KEY:-}
+      GBA_ANTHROPIC_MODEL: ${GBA_ANTHROPIC_MODEL:-claude-haiku-5-5}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
-      - "8000:8000"
+      # Only this computer by default. GBA_BIND=0.0.0.0 opens it to the home network, which a
+      # phone with GlucoAssist needs.
+      - "${GBA_BIND:-127.0.0.1}:8000:8000"
     depends_on:
       db:
         condition: service_healthy
