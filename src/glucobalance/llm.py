@@ -47,6 +47,8 @@ class Message:
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None  # set on role == "tool"
     tool_name: str | None = None  # set on role == "tool"
+    # The assistant turn exactly as the provider sent it, to be sent back unchanged.
+    provider_blocks: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +57,7 @@ class LLMResponse:
 
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    provider_blocks: tuple[dict[str, Any], ...] = ()
 
 
 class LLMClient(Protocol):
@@ -125,11 +128,17 @@ def _ollama_message(message: Message) -> dict[str, Any]:
 
 
 ANTHROPIC_VERSION = "2023-06-01"
-CLAUDE_MAX_TOKENS = 1024
+# Current models think before they answer and that counts too, so leave plenty of room.
+CLAUDE_MAX_TOKENS = 8000
 
 
 class ClaudeClient:
-    """The Anthropic Messages API with tool use."""
+    """The Anthropic Messages API with tool use.
+
+    No ``temperature`` is sent: current models do not take sampling parameters. An answer can
+    start with ``thinking`` blocks, which must go back unchanged with the tool results, so a
+    turn that calls tools keeps its blocks in ``provider_blocks``.
+    """
 
     def __init__(
         self,
@@ -150,7 +159,6 @@ class ClaudeClient:
         body = {
             "model": self.model,
             "max_tokens": CLAUDE_MAX_TOKENS,
-            "temperature": 0,
             "system": system,
             "messages": _claude_messages(messages),
             "tools": [
@@ -160,9 +168,15 @@ class ClaudeClient:
         }
         headers = {"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION}
         data = _post(self.http, f"{self.base_url}/v1/messages", body, headers, "Claude")
+        stop = data.get("stop_reason")
+        if stop == "refusal":
+            raise LLMError("Claude declined to answer that. Try asking in another way.")
+        if stop == "max_tokens":
+            raise LLMError("The answer was cut off. Ask again in a simpler way.")
+        blocks = [b for b in data.get("content") or [] if isinstance(b, dict)]
         text: list[str] = []
         calls: list[ToolCall] = []
-        for block in data.get("content") or []:
+        for block in blocks:
             if block.get("type") == "text":
                 text.append(str(block.get("text", "")))
             elif block.get("type") == "tool_use":
@@ -173,7 +187,11 @@ class ClaudeClient:
                         arguments=_as_arguments(block.get("input")),
                     )
                 )
-        return LLMResponse(text="".join(text), tool_calls=tuple(calls))
+        return LLMResponse(
+            text="".join(text),
+            tool_calls=tuple(calls),
+            provider_blocks=tuple(blocks) if calls else (),
+        )
 
 
 def _claude_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
@@ -192,6 +210,8 @@ def _claude_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
                 last["content"].append(block)
             else:
                 out.append({"role": "user", "content": [block]})
+        elif message.provider_blocks:
+            out.append({"role": message.role, "content": list(message.provider_blocks)})
         elif message.role == "assistant" and message.tool_calls:
             blocks: list[dict[str, Any]] = []
             if message.content:
