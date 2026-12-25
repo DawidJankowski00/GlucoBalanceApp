@@ -3,7 +3,8 @@
 Each tool is a thin read of existing, tested code: the readings, ``build_analytics``,
 the settings, ``advise_bolus`` (Stage 8) and ``suggestions_for`` (Stage 8). The model picks a
 tool and its arguments; the numbers always come from here. Results are plain JSON so they can
-go back to the model and to the output check (``output_check.numbers_in``).
+go back to the model and to the output check, which matches a reply's numbers against the dose
+and setting fields listed in ``output_check``: a new field of that kind must be added there.
 
 Glucose values are given in the user's display unit, and ``_mgdl`` fields are added where a
 value is stored in mg/dL, so the model can quote either without converting anything itself.
@@ -136,6 +137,8 @@ class Toolbox:
     session: Session
     user: User
     now: datetime
+    # The carb amounts the user typed. None skips the check (code that is not the agent).
+    stated_carbs: frozenset[Decimal] | None = None
 
     @property
     def settings(self) -> UserSettings:
@@ -269,6 +272,11 @@ class Toolbox:
             raise ToolError("carbs_g must be a number.") from error
         if not carbs.is_finite() or not Decimal(0) <= carbs <= MAX_CARBS_G:
             raise ToolError(f"carbs_g must be between 0 and {MAX_CARBS_G}.")
+        if self.stated_carbs is not None and carbs and carbs.normalize() not in self.stated_carbs:
+            raise ToolError(
+                "The user did not type that amount of carbs. Ask how many grams of carbohydrate "
+                "they will eat in total, and do not estimate it."
+            )
         advice = advise_bolus(self.session, self.user, carbs, now=self.now)
         if isinstance(advice, Refusal):
             return {

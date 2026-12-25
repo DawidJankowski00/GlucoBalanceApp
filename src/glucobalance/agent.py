@@ -6,17 +6,19 @@ One turn:
    question go to the model, with the tool list.
 2. While the model asks for tools (at most ``MAX_STEPS`` rounds), the app runs them through
    ``Toolbox`` and sends the results back. A wrong call becomes an error result the model can
-   read; it never reaches the database.
+   read; it never reaches the database. The calculator takes only a carb amount the user
+   typed, so the model cannot guess one.
 3. The final text goes through the output check. If it has a dose or setting number that no
-   tool returned this turn, the reply is replaced with ``BLOCKED_REPLY``.
+   tool returned this turn in a field of that kind, the reply is replaced with ``BLOCKED_REPLY``.
 4. The question and the (checked) reply are saved as memory.
 
 The model never sees the database, and nothing it writes is trusted for a number.
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -26,11 +28,13 @@ from sqlalchemy.orm import Session
 from glucobalance.assistant_tools import TOOLS, Toolbox, ToolError
 from glucobalance.llm import LLMClient, LLMError, Message
 from glucobalance.models import AssistantMessage, MessageRole, User
-from glucobalance.output_check import check_reply, numbers_in
+from glucobalance.output_check import allowed_from, check_reply, stated_carbs
 
 MAX_STEPS = 6
 MEMORY_MESSAGES = 20
 MAX_QUESTION_CHARS = 1000
+# Carbs typed in the message before this one still count for this long ("how many grams?").
+CARBS_REMEMBERED = timedelta(minutes=30)
 
 SYSTEM_PROMPT = """\
 You are the GlucoBalance assistant, inside a personal, educational app for a person with \
@@ -112,6 +116,17 @@ def _system_prompt(toolbox: Toolbox) -> str:
     return f"{SYSTEM_PROMPT}\n\nThe user's glucose unit is {unit}. Their local time is {when}."
 
 
+def _recent_carbs(
+    past: Sequence[AssistantMessage], question: str, now: datetime
+) -> frozenset[Decimal]:
+    """Carb amounts the user typed now or in their previous message, if that was just now."""
+    texts = [question]
+    previous = next((row for row in reversed(past) if row.role is MessageRole.USER), None)
+    if previous is not None and now - previous.created_at <= CARBS_REMEMBERED:
+        texts.append(previous.content)
+    return frozenset().union(*(stated_carbs(text) for text in texts))
+
+
 def respond(
     session: Session,
     user: User,
@@ -127,14 +142,12 @@ def respond(
     question = question.strip()[:MAX_QUESTION_CHARS]
     if not question:
         raise ValueError("Ask a question first.")
-    toolbox = Toolbox(session, user, now)
-    messages: list[Message] = [
-        Message(role=row.role.value, content=row.content) for row in history(session, user)
-    ]
+    past = history(session, user)
+    toolbox = Toolbox(session, user, now, stated_carbs=_recent_carbs(past, question, now))
+    messages: list[Message] = [Message(role=row.role.value, content=row.content) for row in past]
     messages.append(Message(role="user", content=question))
 
     traces: list[ToolTrace] = []
-    allowed: set[Decimal] = set()
     final: str | None = None
     for _ in range(MAX_STEPS):
         response = client.chat(_system_prompt(toolbox), messages, TOOLS)
@@ -142,13 +155,17 @@ def respond(
             final = response.text.strip()
             break
         messages.append(
-            Message(role="assistant", content=response.text, tool_calls=response.tool_calls)
+            Message(
+                role="assistant",
+                content=response.text,
+                tool_calls=response.tool_calls,
+                provider_blocks=response.provider_blocks,
+            )
         )
         for call in response.tool_calls:
             try:
                 result = toolbox.run(call.name, call.arguments)
                 trace = ToolTrace(call.name, call.arguments, result)
-                allowed |= numbers_in(result)
             except ToolError as error:
                 result = {"error": str(error)}
                 trace = ToolTrace(call.name, call.arguments, result, error=str(error))
@@ -165,7 +182,7 @@ def respond(
     if final is None:
         reply = AgentReply(STEPS_REPLY, tools=tuple(traces))
     else:
-        check = check_reply(final, allowed)
+        check = check_reply(final, allowed_from(t.result for t in traces if t.error is None))
         if check.ok and final:
             reply = AgentReply(final, model_text=final, tools=tuple(traces))
         elif not final:
