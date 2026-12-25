@@ -38,6 +38,7 @@ class RateLimiter:
         self.window_seconds = window_seconds
         self._clock = clock
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._next_sweep = clock() + window_seconds
 
     def _prune(self, key: str, now: float) -> deque[float]:
         hits = self._hits[key]
@@ -51,6 +52,10 @@ class RateLimiter:
     def allow(self, key: str) -> bool:
         """Count one hit for ``key``. Returns False (and does not count) when over the limit."""
         now = self._clock()
+        if now >= self._next_sweep:  # forget keys that never came back, such as made-up emails
+            self._next_sweep = now + self.window_seconds
+            for old in list(self._hits):
+                self._prune(old, now)
         hits = self._prune(key, now)
         if len(hits) >= self.limit:
             return False
@@ -74,15 +79,21 @@ class RateLimiter:
 def client_ip(request: Request) -> str:
     """The caller's address.
 
-    Only behind a reverse proxy you control (Render, Fly, nginx) does the first
-    ``X-Forwarded-For`` entry hold the real address, so it is read only when
-    ``GBA_TRUST_PROXY`` is on. Otherwise anyone could pick their own address and dodge the
-    limiter by sending the header.
+    Behind a reverse proxy it is in ``X-Forwarded-For``, which is read only when
+    ``GBA_TRUST_PROXY`` is on. Each proxy adds the address it saw to the *end*, so the entry
+    that can be trusted is counted from the end (``GBA_PROXY_HOPS`` proxies back); the first
+    one can be anything the caller sent.
     """
     if request.app.state.settings.trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for")
+        forwarded = [
+            part.strip()
+            for header in request.headers.getlist("x-forwarded-for")
+            for part in header.split(",")
+            if part.strip()
+        ]
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            hops: int = request.app.state.settings.proxy_hops
+            return forwarded[-min(hops, len(forwarded))]
     return request.client.host if request.client else "unknown"
 
 

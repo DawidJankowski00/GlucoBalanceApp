@@ -12,9 +12,14 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from glucobalance.agp import AgpPoint, agp_profile
-from glucobalance.models import DisplayUnit, MonitoringMode, User
+from glucobalance.models import CarbEntry, DisplayUnit, MonitoringMode, ReadingSource, User
 from glucobalance.patterns import LOW_MGDL, Finding, detect_patterns
-from glucobalance.repositories import CarbRepository, GlucoseRepository, SiteRepository
+from glucobalance.repositories import (
+    CarbRepository,
+    GlucoseRepository,
+    HypoRepository,
+    SiteRepository,
+)
 from glucobalance.site_performance import SitePerformance, SiteUseRecord, site_performance
 from glucobalance.stats import (
     GlucoseStats,
@@ -46,11 +51,29 @@ class Analytics:
     periods: list[PeriodAverage]
     findings: list[Finding]
     sites: list[SitePerformance]
+    low_times: tuple[datetime, ...] = ()  # every reading under the hypo limit
+    simulated: bool = False  # the only readings in the period come from the simulator
 
     @property
     def show_agp(self) -> bool:
         """The AGP needs a CGM; glucometer users get the time-of-day averages instead."""
         return self.mode is MonitoringMode.CGM and bool(self.agp)
+
+
+def _meals(session: Session, user: User, start: datetime, end: datetime) -> list[CarbEntry]:
+    """The carbs eaten as food: carbs taken to treat a low are not a meal.
+
+    Juice for a low at 06:00 would otherwise count as breakfast, and the rebound after it as a
+    "high after breakfast" that asks for more insulin.
+    """
+    treatments = {
+        (t.treated_at, t.carbs_grams) for t in HypoRepository(session).between(user.id, start, end)
+    }
+    return [
+        c
+        for c in CarbRepository(session).between(user.id, start, end)
+        if (c.eaten_at, c.grams) not in treatments
+    ]
 
 
 def build_analytics(session: Session, user: User, *, days: int, now: datetime) -> Analytics:
@@ -64,8 +87,11 @@ def build_analytics(session: Session, user: User, *, days: int, now: datetime) -
     start = day_bounds(first_day, zone)[0]
     end = day_bounds(last_day, zone)[1]
 
-    readings = GlucoseRepository(session).between(user.id, start, end)
-    carbs = CarbRepository(session).between(user.id, start, end)
+    readings = GlucoseRepository(session).sampled_between(user.id, start, end)
+    real = [r for r in readings if r.source is not ReadingSource.SIMULATED]
+    simulated = bool(readings) and not real
+    readings = real or readings  # never mix the simulator into real figures
+    carbs = _meals(session, user, start, end)
     uses = SiteRepository(session).uses_between(user.id, start, end)
     mode = settings.monitoring_mode
     return Analytics(
@@ -89,6 +115,8 @@ def build_analytics(session: Session, user: User, *, days: int, now: datetime) -
         periods=time_of_day_averages(readings, zone),
         findings=detect_patterns(readings, carbs, zone, high=settings.target_high_mgdl),
         sites=site_performance([SiteUseRecord(code, used_at) for code, used_at in uses], readings),
+        low_times=tuple(r.measured_at for r in readings if r.value_mgdl < LOW_MGDL),
+        simulated=simulated,
     )
 
 

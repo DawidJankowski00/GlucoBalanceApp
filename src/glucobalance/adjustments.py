@@ -10,8 +10,10 @@ Rules (each has a test in ``tests/test_adjustments.py``):
 2. High fasting values: lower the ISF of that same block (bigger corrections overnight).
 3. Highs after breakfast: lower the ICR of the block in force at breakfast (more insulin
    per gram).
-4. Safety first: a block with a low pattern never gets a change that means more insulin, so
-   rule 1 wins over rules 2 and 3 when they meet in one block.
+4. Safety first: a block with repeated lows never gets a change that means more insulin. That
+   is a block with the night-low pattern (so rule 1 wins over rules 2 and 3 when they meet), or
+   one with lows on ``MIN_LOW_DAYS`` different days at any time of day. A low counts against
+   every block in force during the insulin action time before it, because that insulin caused it.
 5. A change is at most ``MAX_CHANGE`` of the current value, rounded towards no change (ICR to
    0.1 g, ISF to 1 mg/dL), and stays inside the limits the settings page accepts. A change
    that rounds to nothing is not suggested.
@@ -21,9 +23,10 @@ Rules (each has a test in ``tests/test_adjustments.py``):
 """
 
 import statistics
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_DOWN, Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
@@ -34,6 +37,8 @@ from glucobalance.settings_service import TimeBlockInput
 
 MAX_CHANGE = Decimal("0.10")
 REVIEW_DAYS = 7
+MIN_LOW_DAYS = 2
+LOW_STEP = timedelta(minutes=15)
 OVERNIGHT = time(3, 0)
 # The settings page limits (settings_service._validate_blocks).
 ICR_LIMITS = (Decimal(1), Decimal(150))
@@ -78,6 +83,26 @@ def frozen_settings(changes: Iterable[RecentChange], now: datetime) -> set[tuple
     return {(c.block_start, c.setting) for c in changes if c.changed_at > since}
 
 
+def blocks_with_lows(
+    blocks: Sequence[TimeBlockInput],
+    low_times: Iterable[datetime],
+    *,
+    zone: ZoneInfo,
+    action_minutes: int,
+) -> set[time]:
+    """Start times of the blocks whose insulin was working at repeated lows (rule 4)."""
+    block_list = list(blocks)
+    days: dict[time, set[date]] = defaultdict(set)
+    steps = action_minutes * 60 // int(LOW_STEP.total_seconds())
+    for moment in low_times:
+        day = moment.astimezone(zone).date()
+        for step in range(steps + 1):
+            block = block_at(block_list, (moment - step * LOW_STEP).astimezone(zone).time())
+            if block is not None:
+                days[block.start_time].add(day)
+    return {start for start, seen in days.items() if len(seen) >= MIN_LOW_DAYS}
+
+
 def capped_value(current: Decimal, setting: Setting, *, up: bool) -> Decimal:
     """``current`` moved by at most ``MAX_CHANGE`` in one direction, rounded towards it."""
     quantum = Decimal("0.1") if setting is Setting.ICR else Decimal(1)
@@ -120,13 +145,18 @@ def suggest_adjustments(
     *,
     now: datetime,
     zone: ZoneInfo,
+    low_times: Iterable[datetime] = (),
+    action_minutes: int = 240,
 ) -> list[Suggestion]:
-    """The capped suggestions for ``findings``, in the order of the findings."""
+    """The capped suggestions for ``findings``, in the order of the findings.
+
+    ``low_times`` are the moments of every low reading in the period.
+    """
     block_list = list(blocks)
     frozen = frozen_settings(recent_changes, now)
 
     candidates: list[tuple[PatternKind, TimeBlockInput, Setting, bool]] = []
-    low_blocks: set[time] = set()
+    low_blocks = blocks_with_lows(blocks, low_times, zone=zone, action_minutes=action_minutes)
     for finding in findings:
         if finding.kind is PatternKind.NIGHT_LOWS:
             block = block_at(block_list, OVERNIGHT)

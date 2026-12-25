@@ -2,6 +2,10 @@
 
 Users type glucose values in their chosen unit; this module converts them to mg/dL. Every
 problem is raised as ``SettingsError`` with a message that can be shown on the page.
+
+mmol/L with one decimal is coarser than whole mg/dL, so a value that was only displayed and
+sent back would drift (44 mg/dL shows as 2.4, which reads as 43). ``parse_settings`` therefore
+takes the saved settings and keeps the exact value of every field that was not edited.
 """
 
 from collections.abc import Mapping
@@ -44,7 +48,14 @@ def _whole_days(raw: str | None, default: int, label: str) -> int:
     return int(value)
 
 
-def _glucose_mgdl(raw: str, unit: DisplayUnit, label: str) -> int:
+def _shown(mgdl: int, unit: DisplayUnit) -> str:
+    return f"{mgdl_to_mmoll(mgdl):.1f}" if unit is DisplayUnit.MMOLL else str(mgdl)
+
+
+def _glucose_mgdl(raw: str, unit: DisplayUnit, label: str, saved: int | None = None) -> int:
+    """A typed glucose value in mg/dL, or exactly ``saved`` when the field still shows it."""
+    if saved is not None and raw.strip().replace(",", ".") == _shown(saved, unit):
+        return saved
     value = _decimal(raw, label)
     return round(value) if unit is DisplayUnit.MGDL else mmoll_to_mgdl(float(value))
 
@@ -57,7 +68,11 @@ def _time(raw: str) -> time:
         raise SettingsError("Enter block start times as HH:MM.") from None
 
 
-def parse_time_blocks(form: Mapping[str, str], unit: DisplayUnit) -> tuple[TimeBlockInput, ...]:
+def parse_time_blocks(
+    form: Mapping[str, str], unit: DisplayUnit, saved: Mapping[time, int] | None = None
+) -> tuple[TimeBlockInput, ...]:
+    """The filled-in rows. ``saved`` is the ISF in mg/dL per block start before this form."""
+    saved = saved or {}
     blocks: list[TimeBlockInput] = []
     for row in range(BLOCK_ROWS):
         start = form.get(f"block_start_{row}", "").strip()
@@ -69,22 +84,50 @@ def parse_time_blocks(form: Mapping[str, str], unit: DisplayUnit) -> tuple[TimeB
             raise SettingsError(
                 "Fill in the start time, carb ratio and sensitivity for each block."
             )
+        at = _time(start)
         blocks.append(
             TimeBlockInput(
-                _time(start), _decimal(icr, "the carb ratio"), _glucose_mgdl(isf, unit, "ISF")
+                at,
+                _decimal(icr, "the carb ratio"),
+                _glucose_mgdl(isf, unit, "ISF", saved.get(at)),
             )
         )
     return tuple(blocks)
 
 
-def parse_settings(form: Mapping[str, str], *, require_blocks: bool = True) -> SettingsInput:
+def _values_changed(form: Mapping[str, str], saved: SettingsInput) -> bool:
+    """Was a glucose value edited in a form that shows ``saved``?"""
+    shown = settings_to_form(saved)
+    names = ["target_low", "target_high"]
+    for row in range(BLOCK_ROWS):
+        names += [f"block_start_{row}", f"block_isf_{row}"]
+    return any(form.get(name, "").strip() != shown.get(name, "") for name in names)
+
+
+def parse_settings(
+    form: Mapping[str, str], *, require_blocks: bool = True, saved: SettingsInput | None = None
+) -> SettingsInput:
     """Parse and validate a full settings form.
+
+    ``saved`` is what the form was filled with (the settings page). When the user switches the
+    unit, the values on the page are still in the old one: they are kept, not reread, and
+    editing them in the same step is refused, because 5.5 mmol/L read as mg/dL would make
+    every correction 18 times too big.
 
     With ``require_blocks=False`` (an early wizard step) a placeholder block stands in when
     none was entered yet, so the other values can still be checked.
     """
     unit = _enum(DisplayUnit, form.get("display_unit", ""), "glucose units")
-    blocks = parse_time_blocks(form, unit)
+    typed_unit = unit
+    if saved is not None and saved.display_unit is not unit:
+        if _values_changed(form, saved):
+            raise SettingsError(
+                "Change the glucose units on their own and save. The values are converted for you,"
+                " and you can edit them after that."
+            )
+        typed_unit = saved.display_unit
+    saved_isf = {b.start_time: b.isf_mgdl for b in saved.time_blocks} if saved else {}
+    blocks = parse_time_blocks(form, typed_unit, saved_isf)
     if not blocks and not require_blocks:
         blocks = (DEFAULT_BLOCK,)
     data = SettingsInput(
@@ -93,8 +136,18 @@ def parse_settings(form: Mapping[str, str], *, require_blocks: bool = True) -> S
             MonitoringMode, form.get("monitoring_mode", ""), "glucose monitoring"
         ),
         display_unit=unit,
-        target_low_mgdl=_glucose_mgdl(form.get("target_low", ""), unit, "the low target"),
-        target_high_mgdl=_glucose_mgdl(form.get("target_high", ""), unit, "the high target"),
+        target_low_mgdl=_glucose_mgdl(
+            form.get("target_low", ""),
+            typed_unit,
+            "the low target",
+            saved.target_low_mgdl if saved else None,
+        ),
+        target_high_mgdl=_glucose_mgdl(
+            form.get("target_high", ""),
+            typed_unit,
+            "the high target",
+            saved.target_high_mgdl if saved else None,
+        ),
         insulin_action_minutes=round(
             _decimal(form.get("insulin_action_hours", ""), "the insulin action time") * 60
         ),
@@ -114,7 +167,7 @@ def settings_to_form(data: SettingsInput) -> dict[str, str]:
     """The inverse of ``parse_settings``: the form values that show ``data`` in its unit."""
 
     def glucose(mgdl: int) -> str:
-        return f"{mgdl_to_mmoll(mgdl):.1f}" if data.display_unit is DisplayUnit.MMOLL else str(mgdl)
+        return _shown(mgdl, data.display_unit)
 
     form = {
         "delivery_mode": data.delivery_mode.value,

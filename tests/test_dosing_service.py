@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from glucobalance.accounts import register
+from glucobalance.demo_data import PUMP_EMAIL
 from glucobalance.dosing_safety import Refusal, RefusalReason
 from glucobalance.dosing_service import BolusAdvice, advise_bolus, correction_target
 from glucobalance.models import (
@@ -42,13 +43,19 @@ def user(session: Session) -> User:
     return user
 
 
-def add_reading(session: Session, user: User, value: int, minutes_ago: int = 5) -> None:
+def add_reading(
+    session: Session,
+    user: User,
+    value: int,
+    minutes_ago: int = 5,
+    source: ReadingSource = ReadingSource.CGM,
+) -> None:
     session.add(
         GlucoseReading(
             user_id=user.id,
             measured_at=NOW - timedelta(minutes=minutes_ago),
             value_mgdl=value,
-            source=ReadingSource.CGM,
+            source=source,
         )
     )
     session.flush()
@@ -123,6 +130,20 @@ def test_refuses_a_stale_reading(session: Session, user: User) -> None:
 def test_refuses_a_low(session: Session, user: User) -> None:
     add_reading(session, user, 62)
     assert refusal(session, user) is RefusalReason.LOW_GLUCOSE
+
+
+def test_the_simulator_never_feeds_a_dose(session: Session, user: User) -> None:
+    add_reading(session, user, 300, minutes_ago=1, source=ReadingSource.SIMULATED)
+    assert refusal(session, user) is RefusalReason.SIMULATED_READING
+
+    add_reading(session, user, 125, minutes_ago=5)  # a real, slightly older reading
+    assert advice(session, user, "45").glucose_mgdl == 125
+
+
+def test_the_demo_accounts_may_use_simulated_readings(session: Session, user: User) -> None:
+    user.email = PUMP_EMAIL
+    add_reading(session, user, 125, source=ReadingSource.SIMULATED)
+    assert advice(session, user, "45").glucose_mgdl == 125
 
 
 @pytest.mark.parametrize("carbs", ["-1", "301"])

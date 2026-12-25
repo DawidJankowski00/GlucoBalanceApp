@@ -1,6 +1,6 @@
 # 0017. Dosing core: linear IOB, nearest-step bolus, safety refusals and capped suggestions
 
-- Status: accepted
+- Status: accepted, changed in part by 0021
 - Date: 2026-10-10
 
 ## Context

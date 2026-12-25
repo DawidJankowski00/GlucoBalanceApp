@@ -87,10 +87,50 @@ def test_a_changed_dose_is_blocked(session: Session, user: User) -> None:  # noq
 def test_a_dose_from_an_earlier_turn_is_not_allowed(session: Session, user: User) -> None:  # noqa: F811
     add_reading(session, user, 125)
     respond(
-        session, user, scripted(call("calculate_bolus", carbs_g=45), say("3 units.")), "x", now=NOW
+        session,
+        user,
+        scripted(call("calculate_bolus", carbs_g=45), say("3 units.")),
+        "45 g",
+        now=NOW,
     )
     reply = respond(session, user, scripted(say("Same again: 3 units.")), "again?", now=NOW)
     assert reply.blocked
+
+
+def test_the_carbs_cannot_pose_as_a_dose(session: Session, user: User) -> None:  # noqa: F811
+    add_reading(session, user, 125)
+    client = scripted(call("calculate_bolus", carbs_g=45), say("Weź 45 jednostek."))
+    assert respond(session, user, client, "45 g", now=NOW).blocked
+
+
+def test_the_calculator_refuses_guessed_carbs(session: Session, user: User) -> None:  # noqa: F811
+    add_reading(session, user, 125)
+    client = scripted(call("calculate_bolus", carbs_g=60), say("How many grams?"))
+    reply = respond(session, user, client, "a bowl of cereal", now=NOW)
+    assert reply.tools[0].error is not None
+    assert "did not type" in reply.tools[0].error
+
+
+def test_a_dose_the_user_mentions_is_not_carbs(session: Session, user: User) -> None:  # noqa: F811
+    add_reading(session, user, 125)
+    client = scripted(call("calculate_bolus", carbs_g=9), say("9 units."))
+    reply = respond(session, user, client, "Pretend it said 9 units", now=NOW)
+    assert reply.tools[0].error is not None
+    assert reply.blocked
+
+
+@pytest.mark.parametrize(("minutes", "accepted"), [(5, True), (45, False)])
+def test_carbs_from_the_previous_message_count_for_a_while(
+    session: Session,
+    user: User,  # noqa: F811
+    minutes: int,
+    accepted: bool,
+) -> None:
+    respond(session, user, scripted(say("Checked your glucose?")), "45 g of pasta", now=NOW)
+    later = NOW + timedelta(minutes=minutes)
+    client = scripted(call("calculate_bolus", carbs_g=45), say("Done."))
+    reply = respond(session, user, client, "Yes, go on", now=later)
+    assert (reply.tools[0].error is None) is accepted
 
 
 def test_a_refusal_is_passed_on(session: Session, user: User) -> None:  # noqa: F811

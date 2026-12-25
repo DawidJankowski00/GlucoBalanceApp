@@ -4,7 +4,7 @@
 {% block content %}
 <div class="mb-4 flex items-baseline justify-between">
   <h1 class="text-2xl font-semibold">Settings</h1>
-  <span class="text-sm"><a class="text-teal-700 underline" href="/settings/history">Change history</a> · <a class="text-teal-700 underline" href="/account">Export or delete my data</a></span>
+  <span class="text-sm"><a class="text-teal-700 underline" href="/settings/history">Change history</a> · <a class="text-teal-700 underline" href="/account">Account and data</a></span>
 </div>
 <form method="post" action="/settings" class="space-y-8" hx-boost="false">
   <fieldset>
@@ -14,12 +14,12 @@
   <fieldset>
     <legend class="mb-2 font-medium">Glucose monitoring</legend>
     {{ choice("monitoring_mode", values.monitoring_mode, [("glucometer", "Glucometer", "Readings you enter yourself."), ("cgm", "CGM", "Readings arrive automatically.")]) }}
-    <p class="mt-2 text-sm"><a class="text-teal-700 underline" href="/settings/cgm">CGM connection (LibreLinkUp or simulator)</a></p>
+    <p class="mt-2 text-sm"><a class="text-teal-700 underline" href="/settings/cgm">CGM connection (GlucoAssist, LibreLinkUp or simulator)</a></p>
   </fieldset>
   <fieldset>
     <legend class="mb-2 font-medium">Glucose units</legend>
     {{ choice("display_unit", values.display_unit, [("mg/dL", "mg/dL", ""), ("mmol/L", "mmol/L", "")]) }}
-    <p class="mt-2 text-xs text-slate-500">When you switch units, retype the values below in the new unit before saving.</p>
+    <p class="mt-2 text-xs text-slate-500">To switch units, change only this and save. The values below are converted for you.</p>
   </fieldset>
   <fieldset>
     <legend class="mb-2 font-medium">Targets and limits</legend>

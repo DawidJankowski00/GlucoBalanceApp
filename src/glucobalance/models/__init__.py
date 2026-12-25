@@ -11,6 +11,7 @@ from glucobalance.models.cgm import CGMConnection, CGMSourceKind, GlucoseAlertKi
 from glucobalance.models.glucose import GlucoseReading, GlucoseTag, ReadingSource, Trend
 from glucobalance.models.hypo import HypoTreatment, HypoTreatmentKind
 from glucobalance.models.insulin import DoseKind, InsulinDose, InsulinType
+from glucobalance.models.login import LoginSession
 from glucobalance.models.notes import Note
 from glucobalance.models.reminders import (
     Notification,
@@ -59,6 +60,7 @@ __all__ = [
     "HypoTreatmentKind",
     "InsulinDose",
     "InsulinType",
+    "LoginSession",
     "MessageRole",
     "MonitoringMode",
     "Note",

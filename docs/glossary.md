@@ -82,6 +82,11 @@ Plain-language definitions of the diabetes terms used in GlucoBalanceApp. This i
 - **Secrets scan:** searching the code and its git history for keys or passwords committed by mistake (gitleaks).
 - **Demo mode:** a setting for the public demo: two shared accounts with synthetic data, one-click login, rebuilt at every start.
 
+- **GlucoAssist:** the owner's Android app that reads the sensor and sends its values to GBA.
+- **Nightscout:** an open-source server for sharing CGM data. Many apps can send to one; GBA understands the part of its protocol that GlucoAssist uses.
+- **LO and HI:** what a sensor shows below 40 and above 500 mg/dL instead of a number.
+- **Alert episode:** the time from the first alert until glucose is clearly back (10 mg/dL inside the limit). One episode does not alert again at every reading.
+
 ## The bolus formula used in GBA
 
 `carbs / ICR + (current glucose - target) / ISF - IOB`, rounded to the pen or pump step and never negative. Computed by plain, tested Python, never by the LLM.

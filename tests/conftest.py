@@ -1,5 +1,6 @@
 """Shared pytest fixtures: a fresh in-memory SQLite database for every test."""
 
+import os
 from collections.abc import Iterator
 
 import pytest
@@ -15,8 +16,12 @@ from glucobalance.main import create_app
 
 @pytest.fixture
 def engine() -> Iterator[Engine]:
-    """An in-memory SQLite engine with every table created."""
-    engine = make_engine("sqlite://")
+    """An empty database with every table: in-memory SQLite, or the PostgreSQL server named in
+    ``GBA_TEST_DATABASE_URL`` (CI runs the database tests on both)."""
+    url = os.environ.get("GBA_TEST_DATABASE_URL")
+    engine = make_engine(url or "sqlite://")
+    if url:
+        Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     yield engine
     engine.dispose()

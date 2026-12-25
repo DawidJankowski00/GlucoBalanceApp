@@ -94,6 +94,7 @@ def test_claude_sends_tool_results_as_user_blocks() -> None:
     assert request.headers["anthropic-version"] == "2023-06-01"
     body = json.loads(request.content)
     assert body["system"] == "Be safe."
+    assert "temperature" not in body  # current models do not take it
     assert body["tools"][0]["input_schema"] == TOOL.parameters
     assert body["messages"] == [
         {"role": "user", "content": "My settings?"},
@@ -122,6 +123,49 @@ def test_claude_reads_tool_use_blocks() -> None:
         response = ClaudeClient(http, "k", "m").chat("s", [], [TOOL])
     assert response.text == "Let me check."
     assert response.tool_calls == (ToolCall("tu_1", "get_settings", {}),)
+
+
+@respx.mock
+def test_claude_thinking_goes_back_unchanged_with_the_tool_result() -> None:
+    blocks = [
+        {"type": "thinking", "thinking": "", "signature": "abc"},
+        {"type": "tool_use", "id": "tu_1", "name": "get_settings", "input": {}},
+    ]
+    route = respx.post("https://api.anthropic.com/v1/messages")
+    route.side_effect = [
+        httpx.Response(200, json={"content": blocks, "stop_reason": "tool_use"}),
+        httpx.Response(200, json={"content": [{"type": "text", "text": "Done."}]}),
+    ]
+    with httpx.Client() as http:
+        client = ClaudeClient(http, "k", "m")
+        first = client.chat("s", [Message(role="user", content="Hi")], [TOOL])
+        client.chat(
+            "s",
+            [
+                Message(role="user", content="Hi"),
+                Message(
+                    role="assistant",
+                    tool_calls=first.tool_calls,
+                    provider_blocks=first.provider_blocks,
+                ),
+                Message(role="tool", content="{}", tool_call_id="tu_1"),
+            ],
+            [TOOL],
+        )
+    sent = json.loads(route.calls[1].request.content)["messages"]
+    assert sent[1] == {"role": "assistant", "content": blocks}
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("reason", "message"), [("refusal", "declined"), ("max_tokens", "cut off")]
+)
+def test_claude_answers_that_are_not_whole_are_errors(reason: str, message: str) -> None:
+    respx.post("https://api.anthropic.com/v1/messages").respond(
+        json={"content": [{"type": "text", "text": "Take 4"}], "stop_reason": reason}
+    )
+    with httpx.Client() as http, pytest.raises(LLMError, match=message):
+        ClaudeClient(http, "k", "m").chat("s", [], [])
 
 
 @respx.mock

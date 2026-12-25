@@ -15,13 +15,18 @@ from glucobalance.models.user import User
 
 class CarbEntry(Base):
     __tablename__ = "carb_entries"
-    __table_args__ = (CheckConstraint("grams > 0", name="grams_positive"),)
+    __table_args__ = (
+        CheckConstraint("grams > 0", name="grams_positive"),
+        UniqueConstraint("user_id", "external_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     eaten_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
     grams: Mapped[Decimal] = mapped_column(Numeric(6, 1))
     description: Mapped[str | None] = mapped_column(String(200))
+    # The sender's id when the entry came from GlucoAssist; empty for one logged here.
+    external_id: Mapped[str | None] = mapped_column(String(64))
 
     user: Mapped[User] = relationship()
 

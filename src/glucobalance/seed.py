@@ -112,7 +112,6 @@ def simulate(
     return from_results(frame, basal_u_per_min=basal, sample_minutes=float(env.sample_time))
 
 
-# Stage 4 replaces this with the full body map.
 def ensure_body_sites(session: Session) -> Sequence[BodySite]:
     """Load the body map if missing; return all sites ordered by code."""
     seed_body_sites(session)

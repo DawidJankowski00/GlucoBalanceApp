@@ -9,16 +9,18 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from glucobalance.models import CarbEntry, GlucoseReading, InsulinDose, Note
+from glucobalance.models import CarbEntry, GlucoseReading, GlucoseTag, InsulinDose, Note
 from glucobalance.repositories import (
     CarbRepository,
     GlucoseRepository,
     InsulinRepository,
     NoteRepository,
+    TimedRepository,
 )
 
 type Entry = GlucoseReading | InsulinDose | CarbEntry | Note
@@ -93,5 +95,59 @@ def load_range(
 
 
 def load_day(session: Session, user_id: int, day: date, zone: ZoneInfo) -> list[TimelineItem]:
+    """One local day to read through: sensor values every 5 minutes at most, the rest in full."""
     start, end = day_bounds(day, zone)
-    return load_range(session, user_id, start, end)
+    return build_timeline(
+        readings=GlucoseRepository(session).sampled_between(user_id, start, end),
+        doses=InsulinRepository(session).between(user_id, start, end),
+        carbs=CarbRepository(session).between(user_id, start, end),
+        notes=NoteRepository(session).between(user_id, start, end),
+    )
+
+
+def _timed(session: Session) -> dict[EntryKind, TimedRepository[Any]]:
+    return {
+        EntryKind.GLUCOSE: GlucoseRepository(session),
+        EntryKind.INSULIN: InsulinRepository(session),
+        EntryKind.CARBS: CarbRepository(session),
+        EntryKind.NOTE: NoteRepository(session),
+    }
+
+
+def count_range(
+    session: Session,
+    user_id: int,
+    start: datetime,
+    end: datetime,
+    kinds: Collection[EntryKind],
+    tag: GlucoseTag | None = None,
+) -> int:
+    """How many entries there are; with ``tag``, only readings with it."""
+    if tag is not None:
+        where = GlucoseReading.tag == tag
+        return GlucoseRepository(session).count_between(user_id, start, end, where)
+    timed = _timed(session)
+    return sum(timed[kind].count_between(user_id, start, end) for kind in kinds)
+
+
+def load_newest(
+    session: Session,
+    user_id: int,
+    start: datetime,
+    end: datetime,
+    kinds: Collection[EntryKind],
+    *,
+    limit: int,
+    tag: GlucoseTag | None = None,
+) -> list[TimelineItem]:
+    """The newest ``limit`` entries, newest first, without reading the rest of the range."""
+    where = () if tag is None else (GlucoseReading.tag == tag,)
+    kinds = kinds if tag is None else {EntryKind.GLUCOSE}
+    items = [
+        TimelineItem(getattr(entry, repository.moment), kind, entry)
+        for kind, repository in _timed(session).items()
+        if kind in kinds
+        for entry in repository.newest_between(user_id, start, end, *where, limit=limit)
+    ]
+    items.sort(key=lambda item: (item.at, _ORDER[item.kind]), reverse=True)
+    return items[:limit]

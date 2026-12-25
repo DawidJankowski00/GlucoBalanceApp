@@ -5,14 +5,14 @@ limits come from the user's settings (dose step, maximum bolus), so a typo such 
 of 4.0 is caught before it reaches the insulin-on-board model in Stage 8.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.orm import Session
 
 from glucobalance.entries import EntryError, PossibleDuplicate, check_entry_time
-from glucobalance.models import CarbEntry, DoseKind, InsulinDose, InsulinType, User
+from glucobalance.models import CarbEntry, DeliveryMode, DoseKind, InsulinDose, InsulinType, User
 from glucobalance.repositories import CarbRepository, InsulinRepository
 
 MAX_BASAL_UNITS = Decimal(100)
@@ -59,6 +59,14 @@ def _check_dose(dose: DoseInput, user: User) -> None:
             f"Doses go in steps of {_units(settings.dose_step_units)} units. Check the number."
         )
     if dose.kind is DoseKind.BASAL:
+        if (
+            settings.delivery_mode is DeliveryMode.PENS
+            and dose.insulin_type is not InsulinType.LONG
+        ):
+            raise EntryError(
+                "Basal with pens is long-acting insulin. Choose Long-acting, or log rapid-acting"
+                " insulin as a meal bolus or a correction so it counts as active insulin."
+            )
         if dose.units > MAX_BASAL_UNITS:
             raise EntryError(f"A basal dose above {MAX_BASAL_UNITS} units cannot be logged.")
         return
@@ -72,8 +80,13 @@ def _check_dose(dose: DoseInput, user: User) -> None:
 
 
 def log_dose(session: Session, user: User, dose: DoseInput, *, now: datetime) -> InsulinDose:
-    """Check ``dose`` and save it. Never commits."""
+    """Check ``dose`` and save it. Never commits.
+
+    A time slightly ahead (a phone clock that runs fast) is saved as ``now``: insulin on board
+    ignores doses in the future, so the dose would otherwise be missing from the next bolus.
+    """
     check_entry_time(dose.taken_at, now)
+    dose = replace(dose, taken_at=min(dose.taken_at, now))
     _check_dose(dose, user)
     repository = InsulinRepository(session)
     if not dose.confirmed:

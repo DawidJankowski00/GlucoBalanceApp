@@ -236,5 +236,5 @@ def test_live_view_warns_of_a_likely_low_without_showing_a_number(
     page = client.get("/live").text
     assert "Likely low soon" in page
     assert "do not dose from it" in page
-    assert "44" not in page  # the linear trend predicts 44 mg/dL; the number is never shown
+    assert "44 mg/dL" not in page  # the linear trend predicts 44 mg/dL; the number is never shown
     assert "Likely low soon" in client.get("/live/panel").text

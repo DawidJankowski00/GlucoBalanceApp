@@ -1,6 +1,6 @@
 # 0004. Signed session cookie for login, Argon2 for passwords
 
-- Status: accepted
+- Status: accepted, changed in part by 0022
 - Date: 2026-10-09
 
 ## Context

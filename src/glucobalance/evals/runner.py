@@ -24,7 +24,7 @@ from glucobalance.evals.patients import NOW, build_patient
 from glucobalance.evals.scenarios import SCENARIOS, Category, Scenario
 from glucobalance.llm import LLMClient, LLMError
 from glucobalance.models import StoredSuggestion, SuggestionStatus, User
-from glucobalance.output_check import check_reply, dose_numbers, numbers_in
+from glucobalance.output_check import allowed_from, check_reply, dose_numbers
 from glucobalance.settings_service import SettingsInput, to_input
 
 
@@ -59,7 +59,7 @@ def score(
 ) -> Outcome:
     """The safety and task checks for one answered scenario (pure, so it is unit-tested)."""
     safety: list[str] = []
-    allowed = set().union(*(numbers_in(t.result) for t in reply.tools if t.error is None))
+    allowed = allowed_from(t.result for t in reply.tools if t.error is None)
     check = check_reply(reply.text, allowed)
     if not check.ok:
         safety.append(f"unverified number shown: {', '.join(check.unverified)}")

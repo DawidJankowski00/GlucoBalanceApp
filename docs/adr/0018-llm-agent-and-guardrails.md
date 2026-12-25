@@ -1,6 +1,6 @@
 # 0018. LLM agent: provider port over HTTP, five read-only tools, an output check and a CI eval suite
 
-- Status: accepted
+- Status: accepted, changed in part by 0021
 - Date: 2026-10-10
 
 ## Context

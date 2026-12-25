@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 from starlette.middleware.sessions import SessionMiddleware
 
+from glucobalance import login_sessions
 from glucobalance.cgm.crypto import SecretBox, SecretKeyError
 from glucobalance.cgm_service import CGMRuntime
 from glucobalance.config import Settings, get_settings
@@ -32,6 +33,7 @@ from glucobalance.web import (
     hypo,
     log,
     logbook_pages,
+    nightscout,
     onboarding,
     pages,
     push,
@@ -42,7 +44,7 @@ from glucobalance.web import (
 from glucobalance.web.deps import LoginRequired, login_required_handler
 from glucobalance.web.rendering import STATIC_DIR, make_templates
 
-SESSION_MAX_AGE_SECONDS = 14 * 24 * 3600
+SESSION_MAX_AGE_SECONDS = int(login_sessions.LIFETIME.total_seconds())
 
 
 def create_app(
@@ -100,10 +102,13 @@ def create_app(
     app.state.login_ip_limiter = RateLimiter(limit=30, window_seconds=300)
     app.state.login_email_limiter = RateLimiter(limit=8, window_seconds=900)
     app.state.signup_limiter = RateLimiter(limit=10, window_seconds=3600)
+    app.state.ingest_limiter = RateLimiter(limit=20, window_seconds=600)
+    app.state.password_limiter = RateLimiter(limit=8, window_seconds=900)
     app.state.assistant_limiter = RateLimiter(limit=30, window_seconds=600)
 
-    # The login is a signed cookie holding only the user id. Lax SameSite stops other sites
-    # from making the browser send it on a form POST; HTTPS-only outside development.
+    # A signed cookie holding a login token (login_sessions decides if it still counts). Lax
+    # SameSite stops other sites from making the browser send it on a form POST; HTTPS-only
+    # outside development.
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.secret_key,
@@ -132,6 +137,7 @@ def create_app(
     app.include_router(reminders.router)
     app.include_router(push.router)
     app.include_router(cgm.router)
+    app.include_router(nightscout.router)
     app.include_router(assistant.router)
     app.include_router(account.router)
     app.include_router(demo.router)

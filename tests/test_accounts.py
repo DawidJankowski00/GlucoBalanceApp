@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from glucobalance.accounts import (
     AccountError,
     authenticate,
+    change_password,
     hash_password,
     register,
     verify_password,
@@ -71,3 +72,27 @@ def test_users_without_a_password_cannot_log_in(session: Session) -> None:
     session.flush()
     assert authenticate(session, "demo@example.com", "") is None
     assert authenticate(session, "demo@example.com", PASSWORD) is None
+
+
+def test_change_password(session: Session) -> None:
+    user = register(session, "ann@example.com", "Ann", PASSWORD)
+    change_password(session, user, PASSWORD, "another good one")
+    assert authenticate(session, "ann@example.com", PASSWORD) is None
+    assert authenticate(session, "ann@example.com", "another good one") == user
+
+
+@pytest.mark.parametrize(
+    ("current", "new", "message"),
+    [
+        ("wrong password!", "another good one", "not right"),
+        (PASSWORD, "short", "at least 10"),
+        (PASSWORD, PASSWORD, "different"),
+    ],
+)
+def test_change_password_checks_both(
+    session: Session, current: str, new: str, message: str
+) -> None:
+    user = register(session, "ann@example.com", "Ann", PASSWORD)
+    with pytest.raises(AccountError, match=message):
+        change_password(session, user, current, new)
+    assert authenticate(session, "ann@example.com", PASSWORD) == user

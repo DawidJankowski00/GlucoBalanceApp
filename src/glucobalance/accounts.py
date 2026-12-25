@@ -37,6 +37,11 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+def check_new_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise AccountError(f"The password must be at least {MIN_PASSWORD_LENGTH} characters.")
+
+
 def register(session: Session, email: str, display_name: str, password: str) -> User:
     """Create a user. Raises ``AccountError`` for a bad email, name or password, or a duplicate."""
     email = normalize_email(email)
@@ -46,8 +51,7 @@ def register(session: Session, email: str, display_name: str, password: str) -> 
         raise AccountError("Enter a valid email address.")
     if not display_name:
         raise AccountError("Enter your name.")
-    if len(password) < MIN_PASSWORD_LENGTH:
-        raise AccountError(f"The password must be at least {MIN_PASSWORD_LENGTH} characters.")
+    check_new_password(password)
     users = UserRepository(session)
     if users.get_by_email(email) is not None:
         raise AccountError("An account with this email already exists.")
@@ -63,3 +67,14 @@ def authenticate(session: Session, email: str, password: str) -> User | None:
         verify_password(password, _DUMMY_HASH)
         return None
     return user if verify_password(password, user.password_hash) else None
+
+
+def change_password(session: Session, user: User, current: str, new: str) -> None:
+    """Set a new password after checking the current one. Never commits."""
+    if user.password_hash is None or not verify_password(current, user.password_hash):
+        raise AccountError("The current password is not right.")
+    check_new_password(new)
+    if new == current:
+        raise AccountError("Choose a password that is different from the current one.")
+    user.password_hash = hash_password(new)
+    session.flush()

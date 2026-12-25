@@ -2,21 +2,22 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from glucobalance import login_sessions
 from glucobalance.accounts import AccountError, authenticate, normalize_email, register
 from glucobalance.security import client_ip
-from glucobalance.web.deps import SESSION_USER_KEY, DbSession, Templates
+from glucobalance.web.deps import SESSION_LOGIN_KEY, DbSession, Templates, log_in
 from glucobalance.web.rendering import render
 
 router = APIRouter()
 
 
-def _log_in(request: Request, user_id: int) -> RedirectResponse:
-    request.session.clear()  # a fresh session after login
-    request.session[SESSION_USER_KEY] = user_id
-    return RedirectResponse("/", status_code=303)
+def _no_sign_up_in_the_demo(request: Request) -> None:
+    """The public demo holds synthetic people only, so nobody can enter their own data there."""
+    if request.app.state.settings.demo_mode:
+        raise HTTPException(status_code=404)
 
 
 def _too_many(request: Request, templates: Templates, template: str) -> HTMLResponse:
@@ -31,6 +32,7 @@ def _too_many(request: Request, templates: Templates, template: str) -> HTMLResp
 
 @router.get("/signup", response_class=HTMLResponse)
 def signup_form(request: Request, templates: Templates) -> HTMLResponse:
+    _no_sign_up_in_the_demo(request)
     return render(request, templates, "auth/signup.html")
 
 
@@ -43,6 +45,7 @@ def signup(
     display_name: Annotated[str, Form()],
     password: Annotated[str, Form()],
 ) -> HTMLResponse | RedirectResponse:
+    _no_sign_up_in_the_demo(request)
     if not request.app.state.signup_limiter.allow(client_ip(request)):
         return _too_many(request, templates, "auth/signup.html")
     try:
@@ -57,8 +60,7 @@ def signup(
             email=email,
             display_name=display_name,
         )
-    db.commit()
-    return _log_in(request, user.id)
+    return log_in(request, db, user)
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -94,10 +96,12 @@ def login(
             error="Wrong email or password.",
             email=email,
         )
-    return _log_in(request, user.id)
+    return log_in(request, db, user)
 
 
 @router.post("/logout")
-def logout(request: Request) -> RedirectResponse:
+def logout(request: Request, db: DbSession) -> RedirectResponse:
+    login_sessions.end(db, request.session.get(SESSION_LOGIN_KEY))
+    db.commit()
     request.session.clear()
     return RedirectResponse("/login", status_code=303)

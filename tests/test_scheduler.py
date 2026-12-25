@@ -171,3 +171,47 @@ def test_a_cgm_tick_imports_readings_and_pushes_a_low_alert(engine: Engine) -> N
     with factory() as session:
         assert session.query(GlucoseReading).count() > 0
     assert [p.title for p in sender.sent] == ["Low glucose"]
+
+
+def test_one_broken_connection_does_not_stop_the_others(engine: Engine) -> None:
+    import httpx
+
+    from glucobalance.cgm_service import CGMRuntime, use_simulator
+    from glucobalance.models import CGMConnection, GlucoseReading, User
+    from glucobalance.scheduler import run_cgm_tick
+
+    factory = make_session_factory(engine)
+    with factory() as session:
+        for name in ("ann", "bob"):
+            user = register(session, f"{name}@example.com", name, "correct horse battery")
+            session.add(
+                UserSettings(
+                    user=user,
+                    delivery_mode=DeliveryMode.PUMP,
+                    monitoring_mode=MonitoringMode.CGM,
+                    max_bolus_units=Decimal("10"),
+                )
+            )
+            session.flush()
+            use_simulator(session, user, enabled=True)
+        session.commit()
+    calls = []
+
+    def trace() -> list[int]:
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("an unexpected reply")
+        return [110]
+
+    with httpx.Client() as http:
+        run_cgm_tick(factory, None, CGMRuntime(http=http, box=None, trace=trace), now=NOW)
+
+    with factory() as session:
+        ann, bob = session.query(User).order_by(User.id).all()
+        broken, fine = session.query(CGMConnection).order_by(CGMConnection.id).all()
+        assert session.query(GlucoseReading).filter_by(user_id=ann.id).count() == 0
+        assert session.query(GlucoseReading).filter_by(user_id=bob.id).count() > 0
+        assert broken.failure_count == 1
+        assert broken.retry_after is not None and broken.retry_after > NOW
+        assert "unexpected error" in (broken.last_error or "")
+        assert fine.last_error is None

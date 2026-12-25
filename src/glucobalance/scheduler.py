@@ -20,10 +20,12 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from glucobalance.cgm_service import CGMRuntime, poll_due
+from glucobalance.cgm_service import CGMRuntime, poll_one, record_crash
 from glucobalance.config import Settings
+from glucobalance.models import CGMConnection
 from glucobalance.push import PushSender, deliver
 from glucobalance.reminder_service import fire_due_reminders
+from glucobalance.repositories import CGMConnectionRepository
 
 log = logging.getLogger(__name__)
 
@@ -75,14 +77,34 @@ def run_cgm_tick(
     *,
     now: datetime,
 ) -> int:
-    """Poll the CGM connections that are due, save readings and alerts, then push the alerts."""
+    """Poll the CGM connections that are due, save readings and alerts, then push the alerts.
+
+    Each connection has its own transaction, so an unexpected error for one user is logged and
+    recorded without stopping or undoing the import for the others.
+    """
     with session_factory() as session:
-        created = poll_due(session, runtime, now=now)
-        session.commit()
-        if created:
-            deliver(session, created, sender)
-            session.commit()
-        return len(created)
+        ids = [connection.id for connection in CGMConnectionRepository(session).enabled()]
+    alerts = 0
+    for connection_id in ids:
+        try:
+            with session_factory() as session:
+                connection = session.get(CGMConnection, connection_id)
+                if connection is None:
+                    continue
+                alert = poll_one(session, connection, runtime, now=now)
+                session.commit()
+                if alert is not None:
+                    alerts += 1
+                    deliver(session, [alert], sender)
+                    session.commit()
+        except Exception:
+            log.exception("CGM poll crashed for connection %s", connection_id)
+            with session_factory() as session:
+                connection = session.get(CGMConnection, connection_id)
+                if connection is not None:
+                    record_crash(session, connection, now=now)
+                    session.commit()
+    return alerts
 
 
 def poll_cgm_job() -> None:

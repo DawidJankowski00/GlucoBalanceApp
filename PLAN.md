@@ -25,7 +25,7 @@ The owner wants to build the app in segments and fully understand every one. Fol
 
 | Path | What it is |
 |---|---|
-| `README.md` | Project description, planned features, roadmap, disclaimer. Describes the plan, not working features. |
+| `README.md` | What the app does, how the AI is kept safe, setup (GlucoAssist, LibreLinkUp, assistant), roadmap, disclaimer. |
 | `.gitignore` | Python, virtualenv, tool caches, secrets. |
 | `pyproject.toml` | Project metadata (`glucobalance`, Python >= 3.12, hatchling build) plus all tool config: ruff, mypy (strict), pytest. `httpx` is a runtime dependency (food search). Dev dependency group: ruff, mypy, pytest, hypothesis, pre-commit. |
 | `uv.lock` | Pinned dependency versions. Commit it. |
@@ -89,7 +89,7 @@ The owner wants to build the app in segments and fully understand every one. Fol
 | `src/glucobalance/llm.py` | `LLMClient` Protocol, `OllamaClient` and `ClaudeClient` (plain `httpx`), `ScriptedClient` for tests, `build_llm()` from the `GBA_LLM_*` settings. |
 | `src/glucobalance/assistant_tools.py` | The five tools (`get_recent_glucose`, `get_patterns`, `get_settings`, `calculate_bolus`, `propose_adjustment`) with JSON schemas, bound to one user in `Toolbox`. |
 | `src/glucobalance/agent.py` | `respond()`: the system prompt, memory (`assistant_messages`), the tool loop (max 6 rounds) and the output check; `history()` and `forget()`. |
-| `src/glucobalance/output_check.py` | `dose_numbers()` finds numbers used as doses or settings; `check_reply()` blocks any that no tool returned. |
+| `src/glucobalance/output_check.py` | `dose_numbers()` finds numbers used as doses, limits or settings (English and Polish); `check_reply()` blocks any that do not match a tool field of that kind; `stated_carbs()` finds the carbs the user typed (ADR 0021). |
 | `src/glucobalance/weekly_review.py` | `run_review()`, stored suggestions (`adjustment_suggestions`, at most three pending), `accept()` and `reject()`. |
 | `src/glucobalance/web/assistant.py`, `templates/assistant*.html` | The `/assistant` chat and the `/assistant/review` page. |
 | `src/glucobalance/evals/` | Simulated patients, 56 scenarios, the reference and reckless stand-in models and the runner (`python -m glucobalance.evals --provider ...`). |
@@ -99,15 +99,18 @@ The owner wants to build the app in segments and fully understand every one. Fol
 | `src/glucobalance/demo_data.py`, `web/demo.py` | Synthetic pump + CGM and pens + glucometer demo users (`python -m glucobalance.demo_data`), and `/demo/{pump,pens}` logins when `GBA_DEMO_MODE` is on. |
 | `render.yaml`, `docs/deploy.md`, `docs/writeup.md`, `docs/demo-video-script.md`, `docs/screenshots/` | Free-tier deployment of the demo, the write-up draft, the video script and README screenshots. |
 | `tests/test_security.py`, `test_data_export.py`, `test_demo.py` | Stage 11 tests. |
+| `src/glucobalance/cgm/nightscout.py`, `glucoassist_service.py`, `web/nightscout.py` | GlucoAssist (ADR 0023): reading Nightscout messages, the key, storing readings and journal, and the `/api/v1` addresses the phone sends to. |
+| `src/glucobalance/login_sessions.py`, `models/login.py` | Logins kept on the server: start, find, end, end the others (ADR 0022). |
+| `tests/test_nightscout.py`, `test_glucoassist.py`, `test_login_sessions.py` | Stage 12 tests. |
 | `.pre-commit-config.yaml` | Local hooks (ruff check --fix, ruff format, mypy) run through `uv run`, so they use `.venv` and the versions in `uv.lock`. |
 
 **Already done:**
 
-- The project plan (12 stages, below).
+- The project plan (13 stages, below).
 - README and `.gitignore`.
 - Python tooling: uv, ruff (lint + format), mypy strict and pytest are configured and all run clean; pre-commit runs ruff and mypy on every commit.
 
-**Not done yet** (still planned): closing the output-check gap the llama3.2 eval run found (dose numbers are matched against every number in a tool result, not only dose fields; see README), the Claude row of the Stage 9 eval report, recording the demo video and creating the Render service. Stage 0 added `Dockerfile`, `compose.yaml`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/adr/` and `docs/glossary.md`. Stage 1 added the database layer: models, migrations, repositories and a seed script. Stage 2 added accounts (session cookie login), the onboarding wizard, the feature flags, the settings page with history and the base layout with a PWA manifest. Stage 3 so far adds the glucose entry page with validation, a `timezone` setting (ADR 0006) and an optional note on readings. Insulin and carb forms, a Today timeline, daily and weekly charts (Plotly, ADR 0007) and a filterable logbook with CSV export followed, then food search, favourite meals and a hypo log (ADR 0008). Stage 4 added the body map (ADR 0009), the site ranking written by the owner, pump and pen rotations with blocked sites and preferences (ADR 0010), a clickable SVG body map with a heatmap (ADR 0011) and Hypothesis property tests. Stage 5 added reminders with every-N-days, daily and after-event rules, quiet hours, snooze and done (ADR 0012), an APScheduler job with a database job store, an in-app notification centre and Web Push with VAPID keys (ADR 0013). Stage 6 added the CGM source interface, the LibreLinkUp client and simulator source, polling with backoff and live alerts (ADRs 0014 and 0015). Stage 7 added time-in-range statistics, the AGP, rule-based pattern detectors, a site-performance table and a PDF clinic report (ADR 0016). Stage 8 added the deterministic dosing core: a linear insulin-on-board model, the bolus calculator, safety refusals and capped adjustment suggestions (ADR 0017). Stage 9 added the LLM assistant: an Ollama and Claude client behind one interface, five read-only tools, the agent loop with memory, the output check that blocks unverified dose numbers, the weekly review with stored suggestions and a 56-scenario evaluation suite run in CI (ADR 0018). Stage 10 added a 30-minute glucose forecast: a feature pipeline, synthetic training patients, last-value and linear-trend baselines against gradient boosting (scikit-learn), RMSE, MAE and Clarke error grid reporting, a "likely low soon" warning on the live page that never shows the number, an experiment notebook and a model card (ADR 0019). Stage 11 added a security pass (fetch-metadata CSRF guard, in-memory rate limits on login, sign-up and the assistant, security headers, `pip-audit` and gitleaks in CI), data export as JSON or a CSV zip and account deletion, two synthetic demo accounts with one-click login in demo mode, README screenshots and an architecture diagram, a write-up draft, a video script and a Render blueprint (ADR 0020).
+**Not done yet** (still planned): running the evaluation again with a real model now that the output-check gap is closed (the README table), trying GlucoAssist against a running server with a real phone, recording the demo video and creating the Render service. Stage 0 added `Dockerfile`, `compose.yaml`, `.github/workflows/ci.yml`, `CLAUDE.md`, `docs/adr/` and `docs/glossary.md`. Stage 1 added the database layer: models, migrations, repositories and a seed script. Stage 2 added accounts (session cookie login), the onboarding wizard, the feature flags, the settings page with history and the base layout with a PWA manifest. Stage 3 so far adds the glucose entry page with validation, a `timezone` setting (ADR 0006) and an optional note on readings. Insulin and carb forms, a Today timeline, daily and weekly charts (Plotly, ADR 0007) and a filterable logbook with CSV export followed, then food search, favourite meals and a hypo log (ADR 0008). Stage 4 added the body map (ADR 0009), the site ranking written by the owner, pump and pen rotations with blocked sites and preferences (ADR 0010), a clickable SVG body map with a heatmap (ADR 0011) and Hypothesis property tests. Stage 5 added reminders with every-N-days, daily and after-event rules, quiet hours, snooze and done (ADR 0012), an APScheduler job with a database job store, an in-app notification centre and Web Push with VAPID keys (ADR 0013). Stage 6 added the CGM source interface, the LibreLinkUp client and simulator source, polling with backoff and live alerts (ADRs 0014 and 0015). Stage 7 added time-in-range statistics, the AGP, rule-based pattern detectors, a site-performance table and a PDF clinic report (ADR 0016). Stage 8 added the deterministic dosing core: a linear insulin-on-board model, the bolus calculator, safety refusals and capped adjustment suggestions (ADR 0017). Stage 9 added the LLM assistant: an Ollama and Claude client behind one interface, five read-only tools, the agent loop with memory, the output check that blocks unverified dose numbers, the weekly review with stored suggestions and a 56-scenario evaluation suite run in CI (ADR 0018). Stage 10 added a 30-minute glucose forecast: a feature pipeline, synthetic training patients, last-value and linear-trend baselines against gradient boosting (scikit-learn), RMSE, MAE and Clarke error grid reporting, a "likely low soon" warning on the live page that never shows the number, an experiment notebook and a model card (ADR 0019). Stage 11 added a security pass (fetch-metadata CSRF guard, in-memory rate limits on login, sign-up and the assistant, security headers, `pip-audit` and gitleaks in CI), data export as JSON or a CSV zip and account deletion, two synthetic demo accounts with one-click login in demo mode, README screenshots and an architecture diagram, a write-up draft, a video script and a Render blueprint (ADR 0020). Stage 12 followed a review of the whole repository: stricter dose safety (ADR 0021), server-side logins and password change (ADR 0022), isolated CGM polling, paging in SQL, a PostgreSQL job in CI, and readings and journal from GlucoAssist (ADR 0023).
 
 Python is pinned to 3.12 with `.python-version` (ADR 0003), matching CI and Docker; simglucose does not work on 3.14.
 
@@ -219,11 +222,13 @@ At onboarding the user picks two options. They are stored as user settings and t
 
 ### 4. Safety limits
 
-- Every dose or setting number in an assistant reply must match a tool result; a post-check compares them and **blocks the reply** if they differ.
+- Every dose or setting number in an assistant reply must match a tool field of the same kind; a post-check compares them and **blocks the reply** if they differ.
+- Simulated readings never lead to a dose or a suggestion, except in the demo accounts.
+- No suggestion for more insulin in a time block with lows on two or more days in the last two weeks.
 - No suggestion when glucose is below 70 mg/dL (3.9 mmol/L); show the user's own hypo treatment steps instead.
 - No suggestion when CGM data is stale (older than 15 minutes) or there are too few readings.
 - Suggestions are capped by the max single bolus and by a percentage limit on setting changes (default 10%).
-- An accepted change starts a review period (default 3 days) during which that setting cannot change again.
+- An accepted change starts a review period (7 days) during which that setting cannot change again.
 - **Nothing is ever applied automatically.** The user accepts, rejects, or chooses "ask my clinician".
 - Persistent high glucose prompts a ketone check and the sick-day plan, with the clinician contact.
 - Every settings change is logged with who, when, old value, new value and source (user, or accepted assistant suggestion).
@@ -232,7 +237,7 @@ At onboarding the user picks two options. They are stored as user settings and t
 
 ## Stages and tasks
 
-Twelve stages, each ending in something that can be demonstrated. Stages 0 to 6 make a usable app, 7 to 9 add the AI, 10 and 11 are polish and extras. Tick tasks only when they are done and approved by the owner.
+Thirteen stages, each ending in something that can be demonstrated. Stages 0 to 6 make a usable app, 7 to 9 add the AI, 10 and 11 are polish and extras, 12 is a safety review and the connection to GlucoAssist. Tick tasks only when they are done and approved by the owner.
 
 ### Stage 0: Foundations (done)
 
@@ -369,6 +374,23 @@ Done when a stranger can open the demo and understand the project in two minutes
 - [ ] Short demo video and a write-up post (write-up drafted in `docs/writeup.md`, video script in `docs/demo-video-script.md`; the owner records and publishes)
 - [ ] Free-tier deployment of the demo (synthetic data only) (`render.yaml` and `docs/deploy.md` ready; the owner creates the Render service)
 
+### Stage 12: Safety review and GlucoAssist (finished, waiting for the owner's review)
+
+Done when the problems found in the repository review are fixed and GlucoAssist's readings flow in from the phone. Decisions: ADRs 0021, 0022 and 0023.
+
+- [x] Output check by kind of number, in Polish too; the calculator takes only carbs the user typed
+- [x] No dose or suggestion from simulated readings
+- [x] Doses dated slightly ahead count as insulin on board; pen basal must be long-acting
+- [x] Lows at any time of day, carbs that treated a low, and old suggestions are handled
+- [x] Low alert fixed at 70 mg/dL, a "below target" alert, no repeated alerts around a limit
+- [x] Glucose units switched on their own; no drift when saving in mmol/L
+- [x] Server-side logins, password change, no sign-up in the demo
+- [x] CGM polling isolated per connection; PostgreSQL job and vulnerable packages fixed in CI
+- [x] The hosted LLM client follows the current API (no sampling parameters, thinking blocks kept)
+- [x] GlucoAssist: readings, live alerts, insulin and carbs through the Nightscout protocol
+- [ ] Try GlucoAssist with a real phone against a running server (the owner)
+- [ ] Run the evaluation suite again with a local and a hosted model (the owner)
+
 ## Extra features (later)
 
 | Feature | Priority | Stage |
@@ -388,7 +410,7 @@ Done when a stranger can open the demo and understand the project in two minutes
 |---|---|
 | Interface | Web app as a PWA (FastAPI + HTMX) |
 | Units | mg/dL default, mmol/L switch; stored as mg/dL |
-| CGM source | Simulator first, then LibreLinkUp in Stage 6 (own follower account) |
+| CGM source | Simulator first, then LibreLinkUp in Stage 6 (own follower account), then GlucoAssist in Stage 12 (the phone sends) |
 | LLM | Ollama for development, Claude for the demo |
 | Language | English first, Polish in Stage 11 |
 | Cost | Free tools and free tiers only; LLM credit for the demo is optional and capped |

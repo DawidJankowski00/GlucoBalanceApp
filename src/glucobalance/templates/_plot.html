@@ -13,6 +13,8 @@
       tag = document.createElement("script");
       tag.id = "plotly-lib";
       tag.src = PLOTLY;
+      tag.integrity = "sha384-wQ3lfCxuvLfhHGiSdHF5+e3NZ1zNwEMd8/nII+K7VKChF9llO/OwOcn/aVRkB7az";
+      tag.crossOrigin = "anonymous";
       document.head.appendChild(tag);
     }
     tag.addEventListener("load", draw);

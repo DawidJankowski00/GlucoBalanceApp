@@ -1,6 +1,6 @@
 # 0014. LibreLinkUp behind a CGM source interface, with a simulator for demos and tests
 
-- Status: accepted
+- Status: accepted; GlucoAssist (0023) is a second way in
 - Date: 2026-10-09
 
 ## Context

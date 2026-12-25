@@ -24,8 +24,10 @@ from glucobalance.models import SettingsTimeBlock, User, UserSettings
 
 EXPORT_VERSION = 1
 # Columns that hold secrets, and tables that are only secrets.
-SECRET_COLUMNS = frozenset({"password_hash", "password_encrypted", "token_encrypted"})
-SECRET_TABLES = frozenset({"push_subscriptions"})
+SECRET_COLUMNS = frozenset(
+    {"password_hash", "password_encrypted", "token_encrypted", "ingest_key_hash"}
+)
+SECRET_TABLES = frozenset({"push_subscriptions", "login_sessions"})
 # A spreadsheet runs a cell that starts with one of these as a formula.
 _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 

@@ -1,7 +1,7 @@
 """The logbook: every entry in a date range, filtered and paged, and its CSV export.
 
 Dates are the user's local days and the end date is included. Entries are merged by
-``timeline.load_range``; filtering and paging happen here, in plain Python.
+``timeline``; a page reads only as many rows as it needs, the CSV export reads them all.
 """
 
 import csv
@@ -22,7 +22,14 @@ from glucobalance.models import (
     InsulinDose,
     Note,
 )
-from glucobalance.timeline import EntryKind, TimelineItem, day_bounds, load_range
+from glucobalance.timeline import (
+    EntryKind,
+    TimelineItem,
+    count_range,
+    day_bounds,
+    load_newest,
+    load_range,
+)
 from glucobalance.units import mgdl_to_mmoll
 
 PAGE_SIZE = 50
@@ -125,18 +132,19 @@ def query_logbook(
     end = day_bounds(filters.end, zone)[1]
     # A tag belongs to glucose readings only, so filtering by tag leaves nothing else.
     kinds = filters.kinds & {EntryKind.GLUCOSE} if filters.tag else filters.kinds
-    items = load_range(session, user_id, start, end, kinds)
-    if filters.tag:
-        items = [
-            i for i in items if isinstance(i.entry, GlucoseReading) and i.entry.tag is filters.tag
-        ]
-    items.reverse()
+    tag = filters.tag if kinds else None
     if page_size is None:
+        items = load_range(session, user_id, start, end, kinds)
+        if tag:
+            items = [i for i in items if isinstance(i.entry, GlucoseReading) and i.entry.tag is tag]
+        items.reverse()
         return LogbookPage(items, 1, 1, len(items))
-    pages = max(1, math.ceil(len(items) / page_size))
+    total = count_range(session, user_id, start, end, kinds, tag)
+    pages = max(1, math.ceil(total / page_size))
     page = min(max(page, 1), pages)
     first = (page - 1) * page_size
-    return LogbookPage(items[first : first + page_size], page, pages, len(items))
+    newest = load_newest(session, user_id, start, end, kinds, limit=first + page_size, tag=tag)
+    return LogbookPage(newest[first:], page, pages, total)
 
 
 def _safe(text: str | None) -> str:

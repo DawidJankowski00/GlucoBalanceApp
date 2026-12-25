@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse
 
 from glucobalance.demo_data import PENS_EMAIL, PUMP_EMAIL, seed_pens_user, seed_pump_user
 from glucobalance.repositories import UserRepository
-from glucobalance.web.deps import SESSION_USER_KEY, DbSession
+from glucobalance.web.deps import DbSession, log_in
 
 router = APIRouter()
 
@@ -24,7 +24,4 @@ def demo_login(kind: Literal["pump", "pens"], request: Request, db: DbSession) -
     if user is None:
         now = datetime.now(UTC)
         user = seed_pump_user(db, end=now) if kind == "pump" else seed_pens_user(db, end=now)
-        db.commit()
-    request.session.clear()
-    request.session[SESSION_USER_KEY] = user.id
-    return RedirectResponse("/", status_code=303)
+    return log_in(request, db, user)

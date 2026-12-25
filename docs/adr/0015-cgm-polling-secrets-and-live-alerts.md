@@ -1,6 +1,6 @@
 # 0015. CGM polling with backoff, encrypted follower secrets, and one alert per episode
 
-- Status: accepted
+- Status: accepted, changed in part by 0021
 - Date: 2026-10-09
 
 ## Context
