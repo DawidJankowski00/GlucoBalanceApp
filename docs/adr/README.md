@@ -26,3 +26,6 @@ Use [0000-template.md](0000-template.md) as a starting point.
 | [0018](0018-llm-agent-and-guardrails.md) | LLM agent: provider port over HTTP, five read-only tools, an output check and a CI eval suite |
 | [0019](0019-forecast-model-and-low-warning.md) | Glucose forecast: synthetic training data, gradient boosting against two baselines, a warning instead of a number |
 | [0020](0020-security-pass-demo-and-data-rights.md) | Security pass (fetch-metadata CSRF, rate limits, headers, CI audit), synthetic demo accounts, export and deletion |
+| [0021](0021-stricter-dose-safety.md) | Stricter dose safety: an output check by kind and in Polish, no simulated doses, lows at any time of day |
+| [0022](0022-server-side-logins.md) | Logins kept on the server, password change, and a demo without sign-up |
+| [0023](0023-glucoassist-over-nightscout.md) | GlucoAssist sends its readings and journal through the Nightscout protocol |

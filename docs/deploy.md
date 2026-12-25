@@ -1,6 +1,6 @@
 # Deploying the public demo
 
-The demo runs on [Render](https://render.com)'s free tier from the `render.yaml` blueprint in the repository root. It holds **synthetic data only**: no sign-up is needed to look around, and nothing real should ever be entered.
+The demo runs on [Render](https://render.com)'s free tier from the `render.yaml` blueprint in the repository root. It holds **synthetic data only**: sign-up and real CGM accounts are switched off in demo mode, so nothing real can be entered.
 
 ## Why this setup costs nothing
 
@@ -30,6 +30,7 @@ The demo runs on [Render](https://render.com)'s free tier from the `render.yaml`
 | `GBA_DATABASE_URL` | `sqlite:////tmp/gba.db` | throwaway database, rebuilt on start |
 | `GBA_DEMO_MODE` | `true` | demo buttons, banner, rebuild on start, no deleting demo accounts |
 | `GBA_TRUST_PROXY` | `true` | Render's proxy sets `X-Forwarded-For`; the rate limits need the real address |
+| `GBA_PROXY_HOPS` | `1` | how many proxies add to that header, counted from the end; raise it if all visitors seem to share one rate limit |
 | `GBA_LLM_PROVIDER` | `none` | no cost; switch to `claude` to show the assistant |
 
 ## Running the same container elsewhere

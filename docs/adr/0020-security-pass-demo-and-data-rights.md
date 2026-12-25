@@ -1,6 +1,6 @@
 # 0020. Security pass, synthetic demo accounts, data export and deletion
 
-- Status: accepted
+- Status: accepted, changed in part by 0022
 - Date: 2026-10-10
 
 ## Context

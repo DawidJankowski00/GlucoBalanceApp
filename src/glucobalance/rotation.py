@@ -1,11 +1,10 @@
 """Site rotation: which body site to use next.
 
 ``rank_sites`` is a pure function: it reads only its arguments, touches no database and no
-clock, so every rule can be tested with plain values. A service (later in Stage 4) gathers the
-inputs and calls it.
+clock, so every rule can be tested with plain values. ``site_service`` gathers the inputs and
+calls it.
 
-THIS FILE IS FOR THE OWNER TO WRITE (PLAN.md rule 5). The types and the contract are fixed by
-``tests/test_rotation.py``; the function bodies are still to be written.
+Written by the owner (PLAN.md rule 5). The contract is fixed by ``tests/test_rotation.py``.
 """
 
 from dataclasses import dataclass
