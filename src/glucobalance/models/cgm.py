@@ -20,6 +20,7 @@ class CGMSourceKind(StrEnum):
 
 class GlucoseAlertKind(StrEnum):
     LOW = "low"
+    BELOW_TARGET = "below_target"
     HIGH = "high"
     FALLING_FAST = "falling_fast"
     STALE = "stale"

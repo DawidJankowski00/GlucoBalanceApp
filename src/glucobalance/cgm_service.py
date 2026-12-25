@@ -25,7 +25,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy.orm import Session
 
-from glucobalance.cgm.alerts import Latest, classify, is_stale, should_send
+from glucobalance.cgm.alerts import Latest, classify, is_stale, should_send, still_on
 from glucobalance.cgm.base import CGMAuthError, CGMError, CGMRateLimited, CGMReading, CGMSource
 from glucobalance.cgm.crypto import SecretBox, SecretKeyError
 from glucobalance.cgm.librelinkup import (
@@ -375,6 +375,10 @@ ALERT_TEXT = {
         "Glucose falling fast",
         "Your glucose is dropping quickly. Check it and be ready to treat a low.",
     ),
+    GlucoseAlertKind.BELOW_TARGET: (
+        "Below your target range",
+        "Not a low yet. Check your glucose again soon and have fast carbs ready.",
+    ),
     GlucoseAlertKind.HIGH: (
         "High glucose",
         "Above your target range. If it stays high, check for ketones and follow your "
@@ -382,7 +386,7 @@ ALERT_TEXT = {
     ),
     GlucoseAlertKind.STALE: (
         "No new CGM readings",
-        "Nothing new for 15 minutes. Check the sensor, the phone and the Libre app.",
+        "Nothing new for 15 minutes. Check the sensor, the phone and the app that sends them.",
     ),
 }
 
@@ -408,21 +412,34 @@ def check_alert(
     kind = classify(
         latest, low_mgdl=settings.target_low_mgdl, high_mgdl=settings.target_high_mgdl, now=now
     )
+    previous = connection.alert_kind
+    if (
+        kind in (None, GlucoseAlertKind.BELOW_TARGET)
+        and kind is not previous
+        and previous is not None
+        and latest is not None
+        and still_on(
+            previous, latest, low_mgdl=settings.target_low_mgdl, high_mgdl=settings.target_high_mgdl
+        )
+    ):
+        return None  # hardly back inside the limit: the same episode, nothing new to say
     if kind is None:
         connection.alert_kind = None
         connection.alert_sent_at = None
         return None
     quiet = in_quiet_hours(now, quiet_hours_for(settings), ZoneInfo(settings.timezone))
+    title, body = ALERT_TEXT[kind]
+    notifications = NotificationRepository(session)
     if not should_send(
         kind,
-        previous=connection.alert_kind,
+        previous=previous,
         previous_sent_at=connection.alert_sent_at,
         now=now,
         quiet=quiet,
+        last_same_at=notifications.last_titled(connection.user_id, title),
     ):
         return None
-    title, body = ALERT_TEXT[kind]
-    notification = NotificationRepository(session).add(
+    notification = notifications.add(
         Notification(
             user_id=connection.user_id,
             title=title,

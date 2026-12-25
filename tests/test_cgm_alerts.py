@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from glucobalance.cgm.alerts import Latest, classify, is_stale, should_send
+from glucobalance.cgm.alerts import Latest, classify, is_stale, should_send, still_on
 from glucobalance.models import GlucoseAlertKind, Trend
 
 NOW = datetime(2026, 10, 9, 18, 0, tzinfo=UTC)
@@ -35,6 +35,52 @@ def test_classify(reading: Latest | None, expected: GlucoseAlertKind | None) -> 
 def test_the_range_limits_are_not_alerts() -> None:
     assert classify(latest(LOW), low_mgdl=LOW, high_mgdl=HIGH, now=NOW) is None
     assert classify(latest(HIGH), low_mgdl=LOW, high_mgdl=HIGH, now=NOW) is None
+
+
+@pytest.mark.parametrize(
+    ("target_low", "value", "expected"),
+    [
+        (60, 65, GlucoseAlertKind.LOW),  # a low is under 70 even with a lower target
+        (100, 95, GlucoseAlertKind.BELOW_TARGET),
+        (100, 69, GlucoseAlertKind.LOW),
+        (100, 100, None),
+    ],
+)
+def test_a_low_does_not_depend_on_the_target_range(
+    target_low: int, value: int, expected: GlucoseAlertKind | None
+) -> None:
+    assert classify(latest(value), low_mgdl=target_low, high_mgdl=HIGH, now=NOW) is expected
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "expected"),
+    [
+        (GlucoseAlertKind.HIGH, 179, True),
+        (GlucoseAlertKind.HIGH, 170, False),
+        (GlucoseAlertKind.LOW, 79, True),
+        (GlucoseAlertKind.LOW, 80, False),
+        (GlucoseAlertKind.STALE, 110, False),
+    ],
+)
+def test_an_episode_ends_only_when_glucose_is_clearly_back(
+    kind: GlucoseAlertKind, value: int, expected: bool
+) -> None:
+    assert still_on(kind, latest(value), low_mgdl=LOW, high_mgdl=HIGH) is expected
+
+
+@pytest.mark.parametrize(("minutes", "expected"), [(29, False), (30, True)])
+def test_the_same_alert_waits_even_after_another_kind(minutes: int, expected: bool) -> None:
+    assert (
+        should_send(
+            GlucoseAlertKind.HIGH,
+            previous=GlucoseAlertKind.FALLING_FAST,
+            previous_sent_at=NOW - timedelta(minutes=5),
+            now=NOW,
+            quiet=False,
+            last_same_at=NOW - timedelta(minutes=minutes),
+        )
+        is expected
+    )
 
 
 def test_stale_after_fifteen_minutes() -> None:

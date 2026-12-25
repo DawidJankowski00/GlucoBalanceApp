@@ -26,6 +26,7 @@ from glucobalance.features import feature_flags
 from glucobalance.forecast.models import Forecaster
 from glucobalance.forecast_service import low_soon
 from glucobalance.models import CGMSourceKind, GlucoseReading, Trend, User, UserSettings
+from glucobalance.patterns import LOW_MGDL
 from glucobalance.units import format_glucose
 from glucobalance.web.deps import CurrentUser, DbSession, Templates
 from glucobalance.web.rendering import render
@@ -112,6 +113,8 @@ def _live_context(
         arrow, words = ARROWS.get(latest.trend, ("", "")) if latest.trend else ("", "")
         level = (
             "low"
+            if latest.value_mgdl < LOW_MGDL
+            else "below"
             if latest.value_mgdl < settings.target_low_mgdl
             else "high"
             if latest.value_mgdl > settings.target_high_mgdl

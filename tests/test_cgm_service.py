@@ -409,6 +409,38 @@ def test_a_low_alerts_once_per_episode_and_clears_on_recovery(session: Session) 
     assert connection.alert_kind is None
 
 
+def alerts_for(session: Session, values: list[int], target_low: int = 70) -> list[str]:
+    """The alerts from one reading a minute."""
+    user = make_user(session)
+    assert user.settings is not None
+    user.settings.target_low_mgdl = target_low
+    connection = use_simulator(session, user, enabled=True)
+    sent = []
+    for minute, value in enumerate(values):
+        at = NOW + timedelta(minutes=minute)
+        add_reading(session, user, value, at, Trend.STEADY)
+        connection.last_reading_at = at
+        alert = check_alert(session, connection, user.settings, now=at)
+        if alert is not None:
+            sent.append(alert.title)
+    return sent
+
+
+def test_a_value_wobbling_around_the_limit_alerts_once(session: Session) -> None:
+    assert alerts_for(session, [181, 179] * 15) == ["High glucose"]
+
+
+def test_a_new_low_after_a_real_recovery_alerts_at_once(session: Session) -> None:
+    assert alerts_for(session, [68, 90, 68]) == ["Low glucose"] * 2
+
+
+def test_a_low_goes_on_to_below_target_without_another_alert(session: Session) -> None:
+    assert alerts_for(session, [90, 68, 75], target_low=100) == [
+        "Below your target range",
+        "Low glucose",
+    ]
+
+
 def test_quiet_hours_hold_a_high_but_not_a_low(session: Session) -> None:
     user = make_user(session)
     assert user.settings is not None
