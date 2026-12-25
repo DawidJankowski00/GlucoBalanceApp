@@ -87,7 +87,7 @@ def build_analytics(session: Session, user: User, *, days: int, now: datetime) -
     start = day_bounds(first_day, zone)[0]
     end = day_bounds(last_day, zone)[1]
 
-    readings = GlucoseRepository(session).between(user.id, start, end)
+    readings = GlucoseRepository(session).sampled_between(user.id, start, end)
     real = [r for r in readings if r.source is not ReadingSource.SIMULATED]
     simulated = bool(readings) and not real
     readings = real or readings  # never mix the simulator into real figures

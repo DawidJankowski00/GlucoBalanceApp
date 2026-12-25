@@ -61,7 +61,7 @@ def chart(
         figure = weekly_figure(
             shown,
             zone,
-            readings=GlucoseRepository(db).between(user.id, start, end),
+            readings=GlucoseRepository(db).sampled_between(user.id, start, end),
             unit=unit,
             target_low_mgdl=low,
             target_high_mgdl=high,
