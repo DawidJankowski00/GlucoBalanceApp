@@ -121,18 +121,22 @@ def test_invalid_carbs_are_rejected(client: TestClient) -> None:
 
 
 def test_today_lists_every_entry_in_local_time_order(client: TestClient) -> None:
+    """Yesterday around noon, so the entries share one day whenever the test runs."""
     set_up(client)
-    client.post("/log/glucose", data={"value": "142", "measured_at": local(30)})
-    client.post("/log/carbs", data={"grams": "45", "eaten_at": local(20), "description": "toast"})
-    client.post("/log/insulin", data=dose(taken_at=local(19)))
+    day = f"{datetime.now(WARSAW).date() - timedelta(days=1):%Y-%m-%d}"
+    client.post("/log/glucose", data={"value": "142", "measured_at": f"{day}T12:00"})
+    client.post(
+        "/log/carbs", data={"grams": "45", "eaten_at": f"{day}T12:10", "description": "toast"}
+    )
+    client.post("/log/insulin", data=dose(taken_at=f"{day}T12:11"))
 
-    page = client.get("/today")
+    page = client.get(f"/today?day={day}")
     assert page.status_code == 200
     text = page.text
     positions = [text.index("142 mg/dL"), text.index("45 g"), text.index("4 units")]
     assert positions == sorted(positions)
     assert "toast" in text
-    assert local(30)[11:] in text  # shown as local HH:MM
+    assert "12:00" in text  # shown as local HH:MM
 
 
 def test_today_can_show_another_day(client: TestClient) -> None:
