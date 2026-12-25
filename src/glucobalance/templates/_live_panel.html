@@ -1,5 +1,5 @@
 {% if connection is none or not connection.enabled %}
-<p class="rounded border border-slate-200 bg-white p-4 text-slate-700">No CGM is connected yet. Set up <a class="underline" href="/settings/cgm">LibreLinkUp or the simulator</a>.</p>
+<p class="rounded border border-slate-200 bg-white p-4 text-slate-700">No CGM is connected yet. Set up <a class="underline" href="/settings/cgm">GlucoAssist, LibreLinkUp or the simulator</a>.</p>
 {% endif %}
 {% if latest %}
 {% set colour = {"low": "border-red-500 bg-red-50 text-red-900", "below": "border-amber-500 bg-amber-50 text-amber-900", "high": "border-amber-500 bg-amber-50 text-amber-900", "in_range": "border-teal-600 bg-white text-slate-900"}[latest.level] %}

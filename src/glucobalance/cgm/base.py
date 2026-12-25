@@ -1,7 +1,9 @@
 """The one interface the rest of the app knows for continuous glucose monitors.
 
 A ``CGMSource`` answers a single question: which readings have arrived since a moment? Each
-adapter (the simulator, LibreLinkUp, later perhaps Nightscout) hides how it gets them. The
+adapter (the simulator, LibreLinkUp) hides how it gets them. GlucoAssist sends its
+readings by itself, so it has no adapter; ``cgm.nightscout`` turns its messages into the same
+``CGMReading`` values. The
 import service and the polling job only ever see ``CGMReading`` values and the errors below.
 """
 

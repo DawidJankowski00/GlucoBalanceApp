@@ -16,6 +16,7 @@ from glucobalance.models.user import User
 class CGMSourceKind(StrEnum):
     LIBRELINKUP = "librelinkup"
     SIMULATOR = "simulator"
+    GLUCOASSIST = "glucoassist"
 
 
 class GlucoseAlertKind(StrEnum):
@@ -57,7 +58,11 @@ class CGMConnection(Base):
     region: Mapped[str | None] = mapped_column(String(16))
     api_version: Mapped[str | None] = mapped_column(String(16))
 
-    # Polling state.
+    # GlucoAssist sends to us: the hash of its key, and where its import starts.
+    ingest_key_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    import_from: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    # Polling state (for GlucoAssist: when it last sent something).
     last_poll_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     last_success_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     last_reading_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

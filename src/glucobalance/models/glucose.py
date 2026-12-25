@@ -17,6 +17,7 @@ class ReadingSource(StrEnum):
     MANUAL = "manual"
     CGM = "cgm"
     SIMULATED = "simulated"
+    GLUCOASSIST = "glucoassist"
 
 
 class GlucoseTag(StrEnum):

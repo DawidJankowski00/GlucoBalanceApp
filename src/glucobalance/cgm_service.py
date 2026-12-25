@@ -1,6 +1,7 @@
 """CGM import: settings, polling, idempotent storage, backoff and live alerts.
 
-This is the only module that joins the CGM adapters (``glucobalance.cgm``) to the database.
+This module joins the CGM adapters (``glucobalance.cgm``) to the database; readings that a phone
+sends by itself come in through ``glucoassist_service``, which stores and alerts through here.
 Like the other services, every function takes ``now`` so tests control the clock, flushes
 through repositories and never commits.
 
@@ -73,6 +74,7 @@ PATIENT_ID_MAX_LENGTH = 64
 SOURCE_OF = {
     CGMSourceKind.LIBRELINKUP: ReadingSource.CGM,
     CGMSourceKind.SIMULATOR: ReadingSource.SIMULATED,
+    CGMSourceKind.GLUCOASSIST: ReadingSource.GLUCOASSIST,
 }
 
 
@@ -136,6 +138,19 @@ def _reset_polling(connection: CGMConnection) -> None:
     connection.last_poll_at = None
 
 
+def prepare_connection(session: Session, user: User, source: CGMSourceKind) -> CGMConnection:
+    """The user's connection, switched to ``source`` and on, with a clean state if it changed."""
+    connection = _connection(session, user, source)
+    if connection.source is not source or not connection.enabled:
+        _reset_polling(connection)
+        connection.last_reading_at = None
+        connection.alert_kind = None
+        connection.alert_sent_at = None
+    connection.source = source
+    connection.enabled = True
+    return connection
+
+
 def save_librelinkup(
     session: Session, user: User, data: LibreLinkUpInput, box: SecretBox | None
 ) -> CGMConnection:
@@ -153,6 +168,10 @@ def save_librelinkup(
     ):
         raise CGMSettingsError("Choose a patient from the list.")
     connection = _connection(session, user, CGMSourceKind.LIBRELINKUP)
+    if not data.enabled and connection.source is CGMSourceKind.GLUCOASSIST and connection.enabled:
+        raise CGMSettingsError(
+            "GlucoAssist is connected. Tick Enable to use LibreLinkUp instead of it."
+        )
     password = (data.password or "").strip()
     if password:
         if box is None:
@@ -175,6 +194,7 @@ def save_librelinkup(
     elif data.patient_id is not None and data.patient_id != connection.patient_id:
         connection.patient_id = data.patient_id or None
     connection.source = CGMSourceKind.LIBRELINKUP
+    connection.ingest_key_hash = None
     connection.enabled = data.enabled
     connection.email = email or None
     connection.server = data.server
@@ -200,6 +220,7 @@ def use_simulator(session: Session, user: User, *, enabled: bool) -> CGMConnecti
         return connection
     if connection.source is not CGMSourceKind.SIMULATOR:
         connection.source = CGMSourceKind.SIMULATOR
+        connection.ingest_key_hash = None
         _reset_polling(connection)
         connection.last_reading_at = None
     connection.enabled = enabled
@@ -247,8 +268,8 @@ def backoff(failure_count: int, poll_minutes: int, *, slow_down: bool) -> timede
 
 
 def is_due(connection: CGMConnection, now: datetime) -> bool:
-    if not connection.enabled:
-        return False
+    if not connection.enabled or connection.source is CGMSourceKind.GLUCOASSIST:
+        return False  # GlucoAssist sends by itself
     if connection.retry_after is not None and now < connection.retry_after:
         return False
     if connection.last_poll_at is None:

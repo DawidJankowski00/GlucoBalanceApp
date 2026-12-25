@@ -7,8 +7,9 @@ Time ranges are half-open: ``start <= t < end``.
 
 from collections.abc import Iterable, Sequence
 from datetime import datetime
+from typing import Any, ClassVar
 
-from sqlalchemy import func, select
+from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session
 
 from glucobalance.db import Base
@@ -32,6 +33,9 @@ from glucobalance.models import (
     SiteUse,
     User,
 )
+
+# One sensor value per this many seconds in ``sampled_between``.
+SAMPLE_SECONDS = 5 * 60
 
 
 def _check_range(start: datetime, end: datetime) -> None:
@@ -61,6 +65,35 @@ class Repository[M: Base]:
         return self.session.get(self.model, id)
 
 
+class TimedRepository[M: Base](Repository[M]):
+    """For models that belong to a user and a moment (``moment`` names the time column)."""
+
+    moment: ClassVar[str]
+
+    def _in_range(self, user_id: int, start: datetime, end: datetime) -> tuple[Any, ...]:
+        _check_range(start, end)
+        model: Any = self.model
+        moment = getattr(model, self.moment)
+        return (model.user_id == user_id, moment >= start, moment < end)
+
+    def count_between(self, user_id: int, start: datetime, end: datetime, *where: Any) -> int:
+        query = select(func.count()).select_from(self.model)
+        in_range = self._in_range(user_id, start, end)
+        return self.session.scalar(query.where(*in_range, *where)) or 0
+
+    def newest_between(
+        self, user_id: int, start: datetime, end: datetime, *where: Any, limit: int
+    ) -> Sequence[M]:
+        """The newest ``limit`` rows, newest first."""
+        model: Any = self.model
+        return self.session.scalars(
+            select(self.model)
+            .where(*self._in_range(user_id, start, end), *where)
+            .order_by(getattr(model, self.moment).desc(), model.id.desc())
+            .limit(limit)
+        ).all()
+
+
 class UserRepository(Repository[User]):
     model = User
 
@@ -68,8 +101,9 @@ class UserRepository(Repository[User]):
         return self.session.scalars(select(User).where(User.email == email)).one_or_none()
 
 
-class GlucoseRepository(Repository[GlucoseReading]):
+class GlucoseRepository(TimedRepository[GlucoseReading]):
     model = GlucoseReading
+    moment = "measured_at"
 
     def between(self, user_id: int, start: datetime, end: datetime) -> Sequence[GlucoseReading]:
         _check_range(start, end)
@@ -87,6 +121,51 @@ class GlucoseRepository(Repository[GlucoseReading]):
         return self.session.scalars(
             select(GlucoseReading)
             .where(GlucoseReading.user_id == user_id)
+            .order_by(GlucoseReading.measured_at.desc())
+            .limit(1)
+        ).first()
+
+    def sampled_between(
+        self, user_id: int, start: datetime, end: datetime
+    ) -> Sequence[GlucoseReading]:
+        """Like ``between``, with at most one sensor value per source and 5-minute slot.
+
+        GlucoAssist sends a value every minute. For statistics and long lists that is five times
+        the work for the same picture, and it would weigh its days five times as much as others.
+        Readings logged by hand are all kept.
+        """
+        _check_range(start, end)
+        epoch = extract("epoch", GlucoseReading.measured_at)
+        in_range = (
+            GlucoseReading.user_id == user_id,
+            GlucoseReading.measured_at >= start,
+            GlucoseReading.measured_at < end,
+        )
+        first_of_slot = (
+            select(func.min(GlucoseReading.id))
+            .where(*in_range, GlucoseReading.source != ReadingSource.MANUAL)
+            .group_by(GlucoseReading.source, epoch - epoch % SAMPLE_SECONDS)
+        )
+        return self.session.scalars(
+            select(GlucoseReading)
+            .where(
+                *in_range,
+                or_(
+                    GlucoseReading.source == ReadingSource.MANUAL,
+                    GlucoseReading.id.in_(first_of_slot),
+                ),
+            )
+            .order_by(GlucoseReading.measured_at)
+        ).all()
+
+    def latest_sensor(self, user_id: int) -> GlucoseReading | None:
+        """The newest reading from a real sensor, whichever way it was imported."""
+        return self.session.scalars(
+            select(GlucoseReading)
+            .where(
+                GlucoseReading.user_id == user_id,
+                GlucoseReading.source.in_((ReadingSource.CGM, ReadingSource.GLUCOASSIST)),
+            )
             .order_by(GlucoseReading.measured_at.desc())
             .limit(1)
         ).first()
@@ -168,8 +247,9 @@ class GlucoseRepository(Repository[GlucoseReading]):
         return added
 
 
-class InsulinRepository(Repository[InsulinDose]):
+class InsulinRepository(TimedRepository[InsulinDose]):
     model = InsulinDose
+    moment = "taken_at"
 
     def between(self, user_id: int, start: datetime, end: datetime) -> Sequence[InsulinDose]:
         _check_range(start, end)
@@ -184,8 +264,9 @@ class InsulinRepository(Repository[InsulinDose]):
         ).all()
 
 
-class CarbRepository(Repository[CarbEntry]):
+class CarbRepository(TimedRepository[CarbEntry]):
     model = CarbEntry
+    moment = "eaten_at"
 
     def between(self, user_id: int, start: datetime, end: datetime) -> Sequence[CarbEntry]:
         _check_range(start, end)
@@ -200,8 +281,9 @@ class CarbRepository(Repository[CarbEntry]):
         ).all()
 
 
-class NoteRepository(Repository[Note]):
+class NoteRepository(TimedRepository[Note]):
     model = Note
+    moment = "noted_at"
 
     def between(self, user_id: int, start: datetime, end: datetime) -> Sequence[Note]:
         _check_range(start, end)

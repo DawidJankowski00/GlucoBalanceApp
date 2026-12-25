@@ -26,6 +26,7 @@ from glucobalance.demo_data import DEMO_EMAILS
 from glucobalance.features import feature_flags
 from glucobalance.forecast.models import Forecaster
 from glucobalance.forecast_service import low_soon
+from glucobalance.glucoassist_service import connect, disconnect, is_connected
 from glucobalance.models import CGMSourceKind, GlucoseReading, Trend, User, UserSettings
 from glucobalance.patterns import LOW_MGDL
 from glucobalance.units import format_glucose
@@ -181,6 +182,7 @@ def _settings_page(
     user: User,
     settings: UserSettings,
     *,
+    new_key: str | None = None,
     patients: Sequence[LluPatient] = (),
     error: str | None = None,
     status_code: int = 200,
@@ -203,6 +205,11 @@ def _settings_page(
         connection=connection,
         libre=libre,
         simulator=connection is not None and connection.source is CGMSourceKind.SIMULATOR,
+        glucoassist=is_connected(connection),
+        new_key=new_key,
+        server_address=str(request.base_url).rstrip("/"),
+        only_this_computer=request.url.hostname in ("localhost", "127.0.0.1", "::1"),
+        last_reading=local(connection.last_reading_at) if connection else None,
         servers=SERVERS,
         poll_choices=POLL_CHOICES,
         patients=patients,
@@ -282,6 +289,37 @@ async def save_simulator(request: Request, user: CurrentUser, db: DbSession) -> 
     return RedirectResponse("/settings/cgm", status_code=303)
 
 
+@router.post("/settings/cgm/glucoassist", response_model=None)
+def connect_glucoassist(
+    request: Request, user: CurrentUser, db: DbSession, templates: Templates
+) -> HTMLResponse | RedirectResponse:
+    """Make a key for GlucoAssist and show it once, in this answer only."""
+    settings = user.settings
+    if settings is None:
+        return RedirectResponse("/onboarding/1", status_code=303)
+    try:
+        if user.email in DEMO_EMAILS:
+            raise CGMSettingsError(NOT_IN_THE_DEMO)
+        key = connect(db, user)
+    except CGMSettingsError as error:
+        db.rollback()
+        return _settings_page(
+            request, templates, db, user, settings, error=str(error), status_code=422
+        )
+    db.commit()
+    page = _settings_page(request, templates, db, user, settings, new_key=key)
+    page.headers["Cache-Control"] = "no-store"
+    return page
+
+
+@router.post("/settings/cgm/glucoassist/disconnect", response_model=None)
+def disconnect_glucoassist(request: Request, user: CurrentUser, db: DbSession) -> RedirectResponse:
+    disconnect(db, user)
+    db.commit()
+    request.session["flash"] = "GlucoAssist is disconnected. Its readings so far are kept."
+    return RedirectResponse("/settings/cgm", status_code=303)
+
+
 @router.post("/settings/cgm/test", response_model=None)
 def test_connection(
     request: Request, user: CurrentUser, db: DbSession, templates: Templates
@@ -291,7 +329,7 @@ def test_connection(
     if settings is None:
         return RedirectResponse("/onboarding/1", status_code=303)
     connection = get_connection(db, user)
-    if connection is None:
+    if connection is None or connection.source is CGMSourceKind.GLUCOASSIST:
         return RedirectResponse("/settings/cgm", status_code=303)
     runtime = _runtime(request)
     now = _now()

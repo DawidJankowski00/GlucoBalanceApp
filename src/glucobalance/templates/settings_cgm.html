@@ -10,7 +10,7 @@
 <p class="mb-4 rounded bg-amber-100 px-3 py-2 text-amber-900">Glucose monitoring is set to glucometer, so nothing is imported. Switch it to CGM in <a class="underline" href="/settings">Settings</a>.</p>
 {% endif %}
 
-{% if connection and connection.enabled %}
+{% if connection and connection.enabled and not glucoassist %}
 <section class="mb-6 rounded border border-slate-200 bg-white p-4 text-sm">
   <p><span class="font-medium">Source:</span> {{ "LibreLinkUp" if libre else "Simulator (demo data)" }}, every {{ connection.poll_minutes }} min</p>
   <p><span class="font-medium">Last successful poll:</span> {{ last_success or "not yet" }}</p>
@@ -19,6 +19,36 @@
   <form method="post" action="/settings/cgm/test" class="mt-3"><button class="rounded border border-teal-700 px-3 py-1 text-teal-800">Test connection now</button></form>
 </section>
 {% endif %}
+
+<h2 class="mb-2 text-lg font-medium">GlucoAssist</h2>
+<section class="mb-6 space-y-3 rounded border {{ 'border-teal-600' if glucoassist else 'border-slate-200' }} bg-white p-4 text-sm">
+  <p class="text-slate-700">GlucoAssist on your phone reads the sensor and sends every new value here by itself, about once a minute. It can send its journal (insulin and carbs) too.</p>
+  {% if new_key %}
+  <div class="rounded border border-teal-600 bg-teal-50 p-3" role="status">
+    <p class="font-medium">Enter these in GlucoAssist under Settings, Data exchange, Nightscout:</p>
+    <dl class="mt-2 space-y-2">
+      <div><dt class="text-slate-600">Address of the page</dt><dd><code class="select-all break-all font-semibold">{{ server_address }}</code></dd></div>
+      <div><dt class="text-slate-600">API secret</dt><dd><code class="select-all break-all font-semibold">{{ new_key }}</code></dd></div>
+    </dl>
+    <p class="mt-2">Copy the secret now: it is not shown again. Leave "API V3" off.</p>
+  </div>
+  {% if only_this_computer %}
+  <p class="rounded bg-amber-100 px-3 py-2 text-amber-900">This address only works on this computer. In GlucoAssist use the address of this computer in your home network, or an https address (see the README).</p>
+  {% elif server_address.startswith("http://") %}
+  <p class="rounded bg-amber-100 px-3 py-2 text-amber-900">This address is not encrypted, so others in the same network could read your values. Use it only at home, or set up https.</p>
+  {% endif %}
+  {% endif %}
+  {% if glucoassist %}
+  <p><span class="font-medium">Connected.</span> Last contact: {{ last_success or "not yet" }}. Newest reading: {{ last_reading or "none yet" }}.</p>
+  <div class="flex flex-wrap gap-2">
+    <form method="post" action="/settings/cgm/glucoassist" hx-boost="false"><button class="rounded border border-teal-700 px-3 py-1 text-teal-800">Make a new secret</button></form>
+    <form method="post" action="/settings/cgm/glucoassist/disconnect"><button class="rounded border border-slate-300 px-3 py-1">Disconnect</button></form>
+  </div>
+  {% else %}
+  <form method="post" action="/settings/cgm/glucoassist" hx-boost="false">{{ button("Connect GlucoAssist") }}</form>
+  <p class="text-xs text-slate-500">This replaces LibreLinkUp or the simulator as the source. Readings you already have stay.</p>
+  {% endif %}
+</section>
 
 <h2 class="mb-2 text-lg font-medium">LibreLinkUp</h2>
 <div class="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

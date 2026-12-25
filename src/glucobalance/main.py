@@ -33,6 +33,7 @@ from glucobalance.web import (
     hypo,
     log,
     logbook_pages,
+    nightscout,
     onboarding,
     pages,
     push,
@@ -101,6 +102,7 @@ def create_app(
     app.state.login_ip_limiter = RateLimiter(limit=30, window_seconds=300)
     app.state.login_email_limiter = RateLimiter(limit=8, window_seconds=900)
     app.state.signup_limiter = RateLimiter(limit=10, window_seconds=3600)
+    app.state.ingest_limiter = RateLimiter(limit=20, window_seconds=600)
     app.state.password_limiter = RateLimiter(limit=8, window_seconds=900)
     app.state.assistant_limiter = RateLimiter(limit=30, window_seconds=600)
 
@@ -135,6 +137,7 @@ def create_app(
     app.include_router(reminders.router)
     app.include_router(push.router)
     app.include_router(cgm.router)
+    app.include_router(nightscout.router)
     app.include_router(assistant.router)
     app.include_router(account.router)
     app.include_router(demo.router)
